@@ -964,7 +964,7 @@
           <h3>🔗 MT5 / Exness Savdo Hisobini Ulash</h3>
         </div>
         <p style="font-size: 11.5px; color: var(--text-sub); margin-bottom: 10px;">
-          MT5 parolingiz server bazasida <b>umuman saqlanmaydi</b> (faqat bir martalik TLS ulanish uchun ishlatiladi). MetaApi tokeningiz esa <b>AES-Fernet</b> bilan shifrlanadi.
+          MetaApi <b>kerak emas</b>. MT5 parolingiz faqat <b>AES-Fernet</b> bilan shifrlangan holda saqlanadi va faqat sizning shaxsiy Connector tokeningiz orqali MT5 terminalga uzatiladi.
         </p>
         <form id="mt5ConnectForm">
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
@@ -1000,14 +1000,29 @@
               </select>
             </div>
           </div>
-          <div class="field-group">
-            <label>MetaApi Cloud Token (<a href="https://app.metaapi.cloud" target="_blank" style="color:var(--amber-light);">app.metaapi.cloud</a>)</label>
-            <input id="inMetaToken" type="password" class="input-box" placeholder="Oldin kiritilgan bo'lsa bo'sh qoldiring" />
-          </div>
           <button type="submit" id="btnMt5Connect" class="btn btn-long" style="width: 100%;">
             🔐 Xavfsiz Ulash va Faollashtirish
           </button>
         </form>
+
+        <!-- O'zimizning MT5 Connector (MetaApi'siz) -->
+        <div id="connectorBox" style="margin-top:12px; padding:10px; border-radius:14px; border:1px solid rgba(212,175,106,0.25); background:rgba(212,175,106,0.06);">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <b style="font-size:12.5px;">🛰 QARA MT5 Connector</b>
+            <span id="nodeStatusBadge" style="font-size:11px; font-family:var(--font-mono);">🟡 KUTILMOQDA</span>
+          </div>
+          <p style="font-size:11px; color:var(--text-sub); margin-bottom:6px;">
+            MetaApi kerak emas! Shaxsiy tokeningiz:
+          </p>
+          <div style="display:flex; gap:6px;">
+            <input id="connectorTokenOut" class="input-box" readonly style="font-family:var(--font-mono); font-size:10.5px;" value="—" />
+            <button type="button" id="btnCopyConnector" class="btn" style="white-space:nowrap;">📋 Nusxa</button>
+          </div>
+          <ol style="font-size:11px; color:var(--text-sub); margin:8px 0 0 16px; line-height:1.55;">
+            <li><b>Telefon/PC'da MT5 ochiq bo'lsa:</b> <a id="eaDownloadLink" href="/api/connector/ea.mq5" target="_blank" style="color:var(--amber-light);">QaraAI_Connector.mq5</a> ni yuklab, MT5 → Expert Advisors ga qo'ying, tokenni kiriting va <i>Tools → Options → Expert Advisors → Allow WebRequest</i> ga server manzilini qo'shing.</li>
+            <li><b>Yoki 24/7 tekin bulut:</b> GitHub repo → Settings → Secrets → <code>QARA_SERVER_URL</code> va <code>QARA_CONNECTOR_TOKEN</code> qo'shing, so'ng Actions → "MT5 Cloud Bridge" → Run workflow.</li>
+          </ol>
+        </div>
       </div>
 
       <!-- Risk & Mode Settings -->
@@ -1020,8 +1035,7 @@
             <label>Faol Hisob Rejimi</label>
             <select id="prefBrokerMode" class="input-box">
               <option value="simulator">Ichki Demo Simulyator ($10,000)</option>
-              <option value="metaapi">Ulangan MT5 / Exness Hisob (MetaApi Cloud)</option>
-              <option value="mt5_bridge">Windows VPS MT5 Bridge</option>
+              <option value="mt5_direct">Ulangan Exness / MT5 Direct (QARA Connector)</option>
             </select>
           </div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
@@ -1148,8 +1162,18 @@
         headers['X-Webapp-Token'] = signedUrlToken;
       }
       const res = await fetch(path, { ...opts, headers });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'Xatolik yuz berdi');
+      const raw = await res.text();
+      let data = {};
+      try {
+        data = raw ? JSON.parse(raw) : {};
+      } catch (_) {
+        data = { detail: res.ok ? 'Server javobi noto\'g\'ri formatda' : `Server xatosi (${res.status}). Birozdan so'ng qayta urinib ko'ring.` };
+      }
+      if (!res.ok) {
+        const d = data.detail;
+        const msg = Array.isArray(d) ? d.map(x => x.msg || JSON.stringify(x)).join('; ') : (d || 'Xatolik yuz berdi');
+        throw new Error(msg);
+      }
       return data;
     }
 
@@ -1190,7 +1214,7 @@
       if (!acc || !prof) return;
 
       document.getElementById('topAccountStatus').textContent = `${acc.mode_label} • ${prof.selected_strategy}`;
-      document.getElementById('uiModeBadge').textContent = acc.mode === 'metaapi' ? `MT5 LIVE/DEMO` : `SIMULATOR`;
+      document.getElementById('uiModeBadge').textContent = acc.mode === 'mt5_direct' ? `MT5 DIRECT` : (acc.mode === 'metaapi' ? `MT5 LIVE/DEMO` : `SIMULATOR`);
       document.getElementById('uiEquity').textContent = money(acc.equity);
       document.getElementById('uiBalance').textContent = money(acc.balance);
       document.getElementById('uiWinRate').textContent = `${acc.win_rate}%`;
@@ -1214,6 +1238,15 @@
       document.getElementById('profMt5Status').textContent = prof.mt5_login
         ? `${prof.mt5_login} (${prof.mt5_server})`
         : 'Shaxsiy Demo ($10,000)';
+
+      if (prof.connector_token) {
+        const out = document.getElementById('connectorTokenOut');
+        if (out.value !== prof.connector_token) out.value = prof.connector_token;
+      }
+      const node = prof.mt5_node || {};
+      document.getElementById('nodeStatusBadge').textContent = node.online
+        ? `🟢 ONLINE • ${node.node_source || ''}`
+        : (prof.mt5_login ? '🟡 Connector kutilmoqda' : '⚪ Hisob ulanmagan');
 
       if (prof.is_admin) {
         document.getElementById('adminPanelCard').style.display = 'block';
@@ -1750,12 +1783,10 @@
           server: document.getElementById('inMt5Server').value.trim(),
           symbol_suffix: document.getElementById('inMt5Suffix').value,
         };
-        const tok = document.getElementById('inMetaToken').value.trim();
-        if (tok) payload.metaapi_token = tok;
         const r = await api('/api/mt5/connect', { method: 'POST', body: JSON.stringify(payload) });
         document.getElementById('inMt5Pass').value = '';
-        document.getElementById('inMetaToken').value = '';
-        toast(`✅ ${r.server} (${r.login}) xavfsiz ulandi!`);
+        if (r.connector_token) document.getElementById('connectorTokenOut').value = r.connector_token;
+        toast(`✅ ${r.server} (${r.login}) saqlandi! Endi Connector'ni ishga tushiring.`);
         await syncDashboard(true);
       } catch (err) {
         toast(`⚠️ ${err.message}`);
@@ -1763,6 +1794,19 @@
         btn.disabled = false;
         btn.textContent = '🔐 Xavfsiz Ulash va Faollashtirish';
       }
+    });
+
+    document.getElementById('btnCopyConnector').addEventListener('click', async () => {
+      const el = document.getElementById('connectorTokenOut');
+      const v = el.value;
+      if (!v || v === '—') return toast('⚠️ Token hali yuklanmadi');
+      try {
+        await navigator.clipboard.writeText(v);
+      } catch (_) {
+        el.select();
+        document.execCommand('copy');
+      }
+      toast('📋 Connector token nusxalandi!');
     });
 
     // Save Preferences

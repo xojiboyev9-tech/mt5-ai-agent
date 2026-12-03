@@ -104,6 +104,29 @@ def create_signed_webapp_token(
     return f"{b64_payload}.{sig}"
 
 
+def create_connector_token(telegram_id: int) -> str:
+    """
+    Har bir foydalanuvchi uchun shaxsiy MT5 Connector Token (GitHub Actions Worker yoki QaraAI_EA.mq5 uchun).
+    HMAC-SHA256 bilan imzolangan — boshqa foydalanuvchining navbatiga kira olmaydi.
+    """
+    msg = f"qara_mt5_node::{int(telegram_id)}".encode("utf-8")
+    sig = hmac.new(_derive_signing_secret(), msg, hashlib.sha256).hexdigest()[:36]
+    return f"qara_{int(telegram_id)}_{sig}"
+
+
+def verify_connector_token(token: str) -> int | None:
+    if not token or not token.startswith("qara_"):
+        return None
+    parts = token.split("_")
+    if len(parts) != 3 or not parts[1].isdigit():
+        return None
+    uid = int(parts[1])
+    expected = create_connector_token(uid)
+    if hmac.compare_digest(expected, token.strip()):
+        return uid
+    return None
+
+
 def verify_signed_webapp_token(token: str) -> dict[str, Any] | None:
     if not token or "." not in token:
         return None

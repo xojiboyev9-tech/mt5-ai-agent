@@ -12,14 +12,17 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger("qara.server")
 
 load_dotenv()
 
@@ -40,9 +43,11 @@ from bot import (
 from market_data import INSTRUMENTS, market_feed
 from mt5_adapter import broker
 from security import (
+    create_connector_token,
     get_configured_admin_ids,
     resolve_authenticated_user,
     sensitive_rate_limiter,
+    verify_connector_token,
 )
 
 BASE_DIR = Path(__file__).parent
@@ -160,6 +165,16 @@ app = FastAPI(
     version="3.0.0",
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Kutilmagan xatolar ham Mini App uchun JSON formatda qaytadi (maxfiy tafsilotlarsiz)."""
+    logger.exception("Unhandled error on %s: %s", request.url.path, exc)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Serverda vaqtinchalik xatolik. Iltimos, birozdan so'ng qayta urinib ko'ring."},
+    )
 
 
 @app.middleware("http")
@@ -295,9 +310,8 @@ async def api_dashboard(auth: dict[str, Any] = Depends(resolve_authenticated_use
             "mt5_login": user["mt5_login"],
             "mt5_server": user["mt5_server"],
             "mt5_symbol_suffix": user["mt5_symbol_suffix"],
-            "metaapi_configured": user["metaapi_configured"],
-            "metaapi_token_masked": user["metaapi_token_masked"],
-            "mt5_bridge_url": user["mt5_bridge_url"],
+            "connector_token": create_connector_token(uid),
+            "mt5_node": db.get_mt5_node_status(uid),
             "created_at": user["created_at"],
         },
         "account": account,
@@ -458,6 +472,26 @@ async def api_reset_demo(
     return {"ok": True, "profile": updated}
 
 
+class ConnectorPollPayload(BaseModel):
+    login: str = ""
+    server: str = ""
+    currency: str = "USD"
+    balance: float = 0.0
+    equity: float = 0.0
+    floating_pnl: float = 0.0
+    used_margin: float = 0.0
+    free_margin: float = 0.0
+    node_source: str = "github_actions"
+
+
+class ConnectorAckPayload(BaseModel):
+    command_id: int
+    success: bool = True
+    external_ticket: str = ""
+    fill_price: float | None = None
+    error_msg: str = ""
+
+
 @app.post("/api/settings")
 async def api_update_settings(
     req: SettingsUpdateRequest,
@@ -467,6 +501,7 @@ async def api_update_settings(
     payload = req.model_dump(exclude_none=True)
     if "broker_mode" in payload and payload["broker_mode"] not in (
         "simulator",
+        "mt5_direct",
         "metaapi",
         "mt5_bridge",
     ):
@@ -482,24 +517,94 @@ async def api_connect_mt5_account(
     req: MT5ConnectRequest,
     auth: dict[str, Any] = Depends(resolve_authenticated_user),
 ) -> dict[str, Any]:
+    """
+    MetaApi'siz O'ZIMIZNING Direct MT5 ulanish:
+    Login, Server va AES-Fernet bilan shifrlangan parol saqlanadi hamda shaxsiy Connector Token qaytariladi!
+    """
     user = _get_bound_user(auth)
     uid = user["telegram_id"]
     sensitive_rate_limiter.check(f"mt5conn:{uid}")
     if not req.login.strip() or not req.password or not req.server.strip():
         raise HTTPException(status_code=400, detail="MT5 Login, Parol va Server to'ldirilishi shart!")
-    try:
-        res = await broker.provision_mt5_account_via_metaapi(
-            user_id=uid,
-            login=req.login,
-            password=req.password,
-            server=req.server,
-            account_name=req.account_name,
-            metaapi_token=req.metaapi_token,
-            symbol_suffix=req.symbol_suffix,
-        )
-        return {"ok": True, **res, "profile": db.get_user(uid)}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+
+    updated = db.save_direct_mt5_credentials(
+        user_id=uid,
+        login=req.login,
+        password=req.password,
+        server=req.server,
+        symbol_suffix=req.symbol_suffix,
+    )
+    return {
+        "ok": True,
+        "mode": "mt5_direct",
+        "login": req.login.strip(),
+        "server": req.server.strip(),
+        "symbol_suffix": req.symbol_suffix.strip(),
+        "connector_token": create_connector_token(uid),
+        "profile": updated,
+    }
+
+
+@app.post("/api/connector/poll")
+async def api_connector_poll(
+    payload: ConnectorPollPayload,
+    request: Request,
+) -> dict[str, Any]:
+    """
+    GitHub Actions Windows Worker (`mt5_github_worker.py`) va `QaraAI_Connector.mq5` EA uchun endpoint.
+    1) Shaxsiy Connector Tokenni kriptografik tekshiradi.
+    2) MT5 balans/equity jonli holatini yangilaydi.
+    3) Foydalanuvchi Mini App yoki Botda tasdiqlagan yangi savdo buyruqlarini qaytaradi!
+    """
+    tok = request.headers.get("X-Connector-Token") or request.query_params.get("token", "")
+    uid = verify_connector_token(tok)
+    if not uid:
+        raise HTTPException(status_code=401, detail="Noto'g'ri Connector Token!")
+
+    if payload.balance > 0 or payload.login:
+        db.update_mt5_node_heartbeat(uid, payload.model_dump())
+
+    creds = db.get_mt5_node_credentials_for_worker(uid)
+    commands = db.pop_queued_mt5_commands(uid, limit=10)
+    return {
+        "ok": True,
+        "user_id": uid,
+        "credentials": creds if payload.node_source == "github_actions" else {},
+        "commands": commands,
+    }
+
+
+@app.post("/api/connector/ack")
+async def api_connector_ack(
+    payload: ConnectorAckPayload,
+    request: Request,
+) -> dict[str, Any]:
+    tok = request.headers.get("X-Connector-Token") or request.query_params.get("token", "")
+    uid = verify_connector_token(tok)
+    if not uid:
+        raise HTTPException(status_code=401, detail="Noto'g'ri Connector Token!")
+
+    updated = db.complete_mt5_command(
+        cmd_id=payload.command_id,
+        user_id=uid,
+        success=payload.success,
+        external_ticket=payload.external_ticket,
+        fill_price=payload.fill_price,
+        error_msg=payload.error_msg,
+    )
+    return {"ok": True, "command": updated}
+
+
+@app.get("/api/connector/ea.mq5")
+async def api_download_ea() -> FileResponse:
+    ea_path = BASE_DIR / "QaraAI_Connector.mq5"
+    if not ea_path.exists():
+        raise HTTPException(status_code=404, detail="EA fayli topilmadi")
+    return FileResponse(
+        ea_path,
+        media_type="text/plain; charset=utf-8",
+        filename="QaraAI_Connector.mq5",
+    )
 
 
 @app.post("/api/journal")

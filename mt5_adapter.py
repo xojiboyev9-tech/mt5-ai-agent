@@ -27,7 +27,39 @@ class BrokerAdapter:
         user = db.get_user(user_id)
         mode = user["broker_mode"]
 
-        if mode == "metaapi":
+        if mode == "mt5_direct":
+            node = db.get_mt5_node_status(user_id)
+            stats = db.get_user_performance_stats(user_id)
+            srv = (node["mt5_server"] if node else user.get("mt5_server")) or "MT5-Direct"
+            lg = (node["mt5_login"] if node else user.get("mt5_login")) or ""
+            is_online = bool(node and node.get("online"))
+            bal = round(float(node["balance"]) if (node and node["balance"] > 0) else float(user["demo_balance"]), 2)
+            eq = round(float(node["equity"]) if (node and node["equity"] > 0) else (bal + stats["floating_pnl"]), 2)
+            fpnl = round(float(node["floating_pnl"]) if (node and is_online) else stats["floating_pnl"], 2)
+            status_tag = "🟢 ONLINE" if is_online else "🟡 KUTILMOQDA"
+            return {
+                "mode": "mt5_direct",
+                "mode_label": f"{srv} ({lg}) • {status_tag}",
+                "connected": is_online,
+                "node_online": is_online,
+                "server": srv,
+                "login": lg,
+                "currency": (node.get("currency") if node else "USD") or "USD",
+                "balance": bal,
+                "initial_balance": bal,
+                "equity": eq,
+                "floating_pnl": fpnl,
+                "used_margin": round(float(node.get("used_margin", 0.0)) if node else 0.0, 2),
+                "free_margin": round(float(node.get("free_margin", eq)) if node else eq, 2),
+                "open_positions_count": stats["open_count"],
+                "win_rate": stats["win_rate"],
+                "profit_factor": stats["profit_factor"],
+                "realized_pnl": stats["realized_pnl"],
+                "daily_pnl": stats["daily_pnl"],
+                "drawdown_pct": stats["drawdown_pct"],
+                "total_closed": stats["total_closed"],
+            }
+        elif mode == "metaapi":
             remote = await self._metaapi_account_info(user_id, user)
             if remote:
                 return remote
@@ -161,6 +193,23 @@ class BrokerAdapter:
                 "take_profit": chosen_tp,
             },
         )
+
+        # Agar o'zimizning Direct MT5 Connector (GitHub Actions / MQL5 EA) yoqilgan bo'lsa — buyruqni navbatga qo'yamiz!
+        if mode == "mt5_direct":
+            db.enqueue_mt5_command(
+                user_id=user_id,
+                cmd={
+                    "action": "OPEN",
+                    "position_ticket": pos["ticket"],
+                    "symbol": broker_symbol,
+                    "side": side,
+                    "lot_size": lot_size,
+                    "stop_loss": stop_loss,
+                    "take_profit": chosen_tp,
+                    "comment": f"QARA_SIG_{signal_id}",
+                },
+            )
+
         updated_sig = db.mark_signal_status(
             signal_id=signal_id,
             user_id=user_id,
@@ -178,7 +227,19 @@ class BrokerAdapter:
 
         user = db.get_user(user_id)
         mode = user["broker_mode"]
-        if mode == "metaapi" and pos.get("external_id"):
+        if mode == "mt5_direct":
+            db.enqueue_mt5_command(
+                user_id=user_id,
+                cmd={
+                    "action": "CLOSE",
+                    "position_ticket": ticket,
+                    "external_ticket": pos.get("external_id") or "",
+                    "symbol": pos["symbol"],
+                    "side": pos["side"],
+                    "lot_size": pos["lot_size"],
+                },
+            )
+        elif mode == "metaapi" and pos.get("external_id"):
             await self._metaapi_close_position(user_id, pos["external_id"])
         elif mode == "mt5_bridge" and pos.get("external_id"):
             await self._bridge_close_position(user_id, pos["external_id"])
@@ -207,6 +268,19 @@ class BrokerAdapter:
         pos = db.get_position(ticket, user_id=user_id)
         if not pos or pos["status"] != "OPEN":
             raise ValueError(f"Ochiq bitim #{ticket} topilmadi.")
+        user = db.get_user(user_id)
+        if user["broker_mode"] == "mt5_direct":
+            db.enqueue_mt5_command(
+                user_id=user_id,
+                cmd={
+                    "action": "BREAKEVEN",
+                    "position_ticket": ticket,
+                    "external_ticket": pos.get("external_id") or "",
+                    "symbol": pos["symbol"],
+                    "stop_loss": pos["open_price"],
+                    "take_profit": pos["take_profit"],
+                },
+            )
         updated = db.update_position_sl_tp(
             ticket=ticket,
             user_id=user_id,

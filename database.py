@@ -145,6 +145,40 @@ def init_db() -> None:
                 detail TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS mt5_nodes (
+                user_id INTEGER PRIMARY KEY,
+                mt5_login TEXT DEFAULT '',
+                mt5_server TEXT DEFAULT '',
+                currency TEXT DEFAULT 'USD',
+                balance REAL DEFAULT 0.0,
+                equity REAL DEFAULT 0.0,
+                floating_pnl REAL DEFAULT 0.0,
+                used_margin REAL DEFAULT 0.0,
+                free_margin REAL DEFAULT 0.0,
+                mt5_password_enc TEXT DEFAULT '',
+                node_source TEXT DEFAULT 'github_actions', -- github_actions | mql5_ea
+                last_heartbeat TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(telegram_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS mt5_commands (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                action TEXT NOT NULL, -- OPEN | CLOSE | BREAKEVEN
+                position_ticket INTEGER,
+                external_ticket TEXT DEFAULT '',
+                symbol TEXT NOT NULL DEFAULT '',
+                side TEXT NOT NULL DEFAULT '',
+                lot_size REAL NOT NULL DEFAULT 0.01,
+                stop_loss REAL NOT NULL DEFAULT 0.0,
+                take_profit REAL NOT NULL DEFAULT 0.0,
+                comment TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'QUEUED', -- QUEUED | SENT | EXECUTED | FAILED
+                error_msg TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                executed_at TEXT
+            );
             """
         )
         conn.commit()
@@ -679,3 +713,214 @@ def list_audit_logs(user_id: int | None = None, limit: int = 40) -> list[dict[st
                 (limit,),
             ).fetchall()
         return [dict(r) for r in rows]
+
+
+# =====================================================================
+# O'ZIMIZNING MT5 DIRECT CONNECTOR (GITHUB ACTIONS WORKER & MQL5 EA)
+# =====================================================================
+
+def save_direct_mt5_credentials(
+    user_id: int,
+    login: str,
+    password: str,
+    server: str,
+    symbol_suffix: str = "m",
+) -> dict[str, Any]:
+    """
+    MetaApi'siz to'g'ridan-to'g'ri ulanish uchun foydalanuvchining MT5 Login/Server va
+    AES-Fernet bilan shifrlangan parolini saqlaydi (faqat foydalanuvchining o'z GitHub Worker'i o'qiy oladi).
+    """
+    ensure_user(user_id)
+    now = utc_now_iso()
+    enc_pass = encrypt_secret(password)
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO mt5_nodes (user_id, mt5_login, mt5_server, mt5_password_enc, last_heartbeat)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                mt5_login = excluded.mt5_login,
+                mt5_server = excluded.mt5_server,
+                mt5_password_enc = excluded.mt5_password_enc
+            """,
+            (int(user_id), str(login).strip(), str(server).strip(), enc_pass, "1970-01-01T00:00:00+00:00"),
+        )
+        conn.execute(
+            """
+            UPDATE users
+            SET broker_mode = 'mt5_direct',
+                mt5_login = ?,
+                mt5_server = ?,
+                mt5_symbol_suffix = ?
+            WHERE telegram_id = ?
+            """,
+            (str(login).strip(), str(server).strip(), symbol_suffix.strip(), int(user_id)),
+        )
+        conn.commit()
+    log_audit(int(user_id), "MT5_DIRECT_SAVED", f"login={login} server={server}")
+    return get_user(user_id)
+
+
+def get_mt5_node_credentials_for_worker(user_id: int) -> dict[str, str]:
+    u = get_user(user_id)
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT mt5_login, mt5_server, mt5_password_enc FROM mt5_nodes WHERE user_id = ?",
+            (int(user_id),),
+        ).fetchone()
+        return {
+            "login": (row["mt5_login"] if row else u.get("mt5_login", "")) or "",
+            "server": (row["mt5_server"] if row else u.get("mt5_server", "")) or "",
+            "password": decrypt_secret(row["mt5_password_enc"]) if row else "",
+            "symbol_suffix": u.get("mt5_symbol_suffix", "m"),
+        }
+
+
+def update_mt5_node_heartbeat(user_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    ensure_user(user_id)
+    now = utc_now_iso()
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO mt5_nodes (
+                user_id, mt5_login, mt5_server, currency, balance, equity,
+                floating_pnl, used_margin, free_margin, node_source, last_heartbeat
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                mt5_login = COALESCE(NULLIF(excluded.mt5_login, ''), mt5_nodes.mt5_login),
+                mt5_server = COALESCE(NULLIF(excluded.mt5_server, ''), mt5_nodes.mt5_server),
+                currency = excluded.currency,
+                balance = excluded.balance,
+                equity = excluded.equity,
+                floating_pnl = excluded.floating_pnl,
+                used_margin = excluded.used_margin,
+                free_margin = excluded.free_margin,
+                node_source = excluded.node_source,
+                last_heartbeat = excluded.last_heartbeat
+            """,
+            (
+                int(user_id),
+                str(payload.get("login", "")),
+                str(payload.get("server", "")),
+                str(payload.get("currency", "USD")),
+                float(payload.get("balance", 0.0)),
+                float(payload.get("equity", 0.0)),
+                float(payload.get("floating_pnl", 0.0)),
+                float(payload.get("used_margin", 0.0)),
+                float(payload.get("free_margin", 0.0)),
+                str(payload.get("node_source", "github_actions")),
+                now,
+            ),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM mt5_nodes WHERE user_id = ?", (int(user_id),)).fetchone()
+        return dict(row)
+
+
+def get_mt5_node_status(user_id: int) -> dict[str, Any] | None:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM mt5_nodes WHERE user_id = ?", (int(user_id),)).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d.pop("mt5_password_enc", None)
+        try:
+            hb = datetime.fromisoformat(d["last_heartbeat"])
+            age_sec = (datetime.now(timezone.utc) - hb).total_seconds()
+            d["online"] = age_sec < 45
+            d["age_seconds"] = int(max(0, age_sec))
+        except Exception:
+            d["online"] = False
+            d["age_seconds"] = 999999
+        return d
+
+
+def enqueue_mt5_command(user_id: int, cmd: dict[str, Any]) -> dict[str, Any]:
+    now = utc_now_iso()
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO mt5_commands (
+                user_id, action, position_ticket, external_ticket,
+                symbol, side, lot_size, stop_loss, take_profit, comment, status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'QUEUED', ?)
+            """,
+            (
+                int(user_id),
+                cmd["action"].upper(),
+                cmd.get("position_ticket"),
+                str(cmd.get("external_ticket") or ""),
+                str(cmd.get("symbol") or ""),
+                str(cmd.get("side") or ""),
+                float(cmd.get("lot_size") or 0.01),
+                float(cmd.get("stop_loss") or 0.0),
+                float(cmd.get("take_profit") or 0.0),
+                str(cmd.get("comment") or "QARA_AI"),
+                now,
+            ),
+        )
+        cid = cur.lastrowid
+        conn.commit()
+        row = conn.execute("SELECT * FROM mt5_commands WHERE id = ?", (cid,)).fetchone()
+        return dict(row)
+
+
+def pop_queued_mt5_commands(user_id: int, limit: int = 10) -> list[dict[str, Any]]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM mt5_commands WHERE user_id = ? AND status = 'QUEUED' ORDER BY id ASC LIMIT ?",
+            (int(user_id), limit),
+        ).fetchall()
+        ids = [r["id"] for r in rows]
+        if ids:
+            placeholders = ",".join("?" for _ in ids)
+            conn.execute(
+                f"UPDATE mt5_commands SET status = 'SENT' WHERE id IN ({placeholders})",
+                tuple(ids),
+            )
+            conn.commit()
+        return [dict(r) for r in rows]
+
+
+def complete_mt5_command(
+    cmd_id: int,
+    user_id: int,
+    success: bool,
+    external_ticket: str = "",
+    fill_price: float | None = None,
+    error_msg: str = "",
+) -> dict[str, Any] | None:
+    now = utc_now_iso()
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM mt5_commands WHERE id = ? AND user_id = ?",
+            (int(cmd_id), int(user_id)),
+        ).fetchone()
+        if not row:
+            return None
+        new_status = "EXECUTED" if success else "FAILED"
+        conn.execute(
+            """
+            UPDATE mt5_commands
+            SET status = ?, external_ticket = COALESCE(NULLIF(?, ''), external_ticket),
+                error_msg = ?, executed_at = ?
+            WHERE id = ?
+            """,
+            (new_status, str(external_ticket), error_msg[:250], now, int(cmd_id)),
+        )
+        if success and row["position_ticket"]:
+            if row["action"] == "OPEN" and external_ticket:
+                if fill_price and fill_price > 0:
+                    conn.execute(
+                        "UPDATE positions SET external_id = ?, open_price = ? WHERE ticket = ? AND user_id = ?",
+                        (str(external_ticket), float(fill_price), int(row["position_ticket"]), int(user_id)),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE positions SET external_id = ? WHERE ticket = ? AND user_id = ?",
+                        (str(external_ticket), int(row["position_ticket"]), int(user_id)),
+                    )
+        conn.commit()
+        updated = conn.execute("SELECT * FROM mt5_commands WHERE id = ?", (int(cmd_id),)).fetchone()
+        return dict(updated)
+

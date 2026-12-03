@@ -1,0 +1,68 @@
+name: QARA AI — Free Windows MT5 Cloud Bridge
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Har 5 soat 45 daqiqada yangi Windows sessiyani avtomatik davom ettiradi (24/7 tekin ishlash uchun)
+    - cron: "0 */6 * * *"
+
+concurrency:
+  group: qara-mt5-windows-worker
+  cancel-in-progress: false
+
+jobs:
+  mt5-live-bridge:
+    runs-on: windows-latest
+    timeout-minutes: 350
+    steps:
+      - name: Check QARA secrets
+        id: cfg
+        shell: bash
+        env:
+          QARA_SERVER_URL: ${{ secrets.QARA_SERVER_URL }}
+          QARA_CONNECTOR_TOKEN: ${{ secrets.QARA_CONNECTOR_TOKEN }}
+        run: |
+          if [ -n "$QARA_SERVER_URL" ] && [ -n "$QARA_CONNECTOR_TOKEN" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::QARA_SERVER_URL va QARA_CONNECTOR_TOKEN secrets hali qo'shilmagan — worker o'tkazib yuborildi."
+          fi
+
+      - name: Checkout QARA AI Repository
+        if: steps.cfg.outputs.ready == 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        if: steps.cfg.outputs.ready == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Official MetaTrader 5 Terminal (Silent Mode)
+        if: steps.cfg.outputs.ready == 'true'
+        shell: powershell
+        run: |
+          $installer = "$env:TEMP\mt5setup.exe"
+          Invoke-WebRequest -Uri "https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe" -OutFile $installer
+          Start-Process -FilePath $installer -ArgumentList "/auto" -PassThru
+          $mt5exe = "C:\Program Files\MetaTrader 5\terminal64.exe"
+          for ($i = 0; $i -lt 45; $i++) {
+            if (Test-Path $mt5exe) {
+              Write-Host "MetaTrader 5 installed successfully!"
+              break
+            }
+            Start-Sleep -Seconds 3
+          }
+
+      - name: Install Python MetaTrader5 & HTTPX
+        if: steps.cfg.outputs.ready == 'true'
+        run: pip install --upgrade pip MetaTrader5 httpx
+
+      - name: Run QARA AI MT5 Live Worker
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          QARA_SERVER_URL: ${{ secrets.QARA_SERVER_URL }}
+          QARA_CONNECTOR_TOKEN: ${{ secrets.QARA_CONNECTOR_TOKEN }}
+          MT5_TERMINAL_PATH: "C:\\Program Files\\MetaTrader 5\\terminal64.exe"
+        run: python mt5_github_worker.py
