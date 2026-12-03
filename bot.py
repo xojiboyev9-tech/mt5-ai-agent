@@ -58,8 +58,28 @@ def _bind_user_from_tg(tg_user: Any) -> dict[str, Any]:
     )
 
 
-def _webapp_button_for_user(user: dict[str, Any], label: str = "🚀 QARA AI Mini App Terminal") -> InlineKeyboardButton | None:
-    base = os.getenv("WEBAPP_URL", "").strip().rstrip("/")
+def resolve_public_webapp_url() -> str:
+    """
+    WEBAPP_URL yoki Railway o'zi beradigan RAILWAY_PUBLIC_DOMAIN ni avtomatik aniqlaydi.
+    Placeholder ('your-app-name.up.railway.app') qolib ketgan bo'lsa ham haqiqiy Railway domeniga o'giradi!
+    """
+    raw = os.getenv("WEBAPP_URL", "").strip().rstrip("/")
+    rw_domain = os.getenv("RAILWAY_PUBLIC_DOMAIN", "").strip().rstrip("/")
+
+    if (not raw or "your-app-name" in raw or "${{" in raw) and rw_domain:
+        raw = f"https://{rw_domain}" if not rw_domain.startswith("http") else rw_domain
+    elif raw and not raw.startswith("http") and "." in raw and "your-app-name" not in raw:
+        raw = f"https://{raw}"
+
+    if "your-app-name" in raw:
+        return ""
+    return raw
+
+
+def _webapp_button_for_user(
+    user: dict[str, Any], label: str = "🚀 QARA AI Mini App Terminal"
+) -> InlineKeyboardButton | None:
+    base = resolve_public_webapp_url()
     if not base.startswith("https://"):
         return None
     signed_tok = create_signed_webapp_token(
@@ -74,9 +94,62 @@ def _webapp_button_for_user(user: dict[str, Any], label: str = "🚀 QARA AI Min
     )
 
 
-def build_persistent_reply_keyboard() -> ReplyKeyboardMarkup:
-    return ReplyKeyboardMarkup(
-        keyboard=[
+async def configure_bot_webapp_menu(bot: Bot) -> None:
+    """
+    Telegram chatning pastki chap burchagidagi ko'k 'Menyu' tugmasini avtomatik ravishda
+    '🚀 Mini App' (WebApp) tugmasiga aylantiradi va maxsus buyruqlar ro'yxatini o'rnatadi!
+    """
+    from aiogram.types import BotCommand, MenuButtonWebApp
+
+    try:
+        await bot.set_my_commands(
+            [
+                BotCommand(command="start", description="Asosiy menyu va Mini App"),
+                BotCommand(command="signal", description="Signal yaratish (/signal XAUUSD)"),
+                BotCommand(command="analyze", description="To'liq 4-blokli tahlil (/analyze BTCUSD)"),
+                BotCommand(command="strategy", description="Savdo strategiyasini tanlash"),
+                BotCommand(command="risk", description="Lot va risk hisoblash (/risk 1000)"),
+                BotCommand(command="positions", description="Jonli ochiq bitimlar"),
+                BotCommand(command="journal", description="Trading kundaligi va statistika"),
+                BotCommand(command="learn", description="SMC, ICT va Risk darslari"),
+                BotCommand(command="profile", description="Profil va MT5 hisob ulash"),
+            ]
+        )
+    except Exception:
+        pass
+
+    base = resolve_public_webapp_url()
+    if base.startswith("https://"):
+        try:
+            await bot.set_chat_menu_button(
+                menu_button=MenuButtonWebApp(
+                    text="🚀 Mini App",
+                    web_app=WebAppInfo(url=base),
+                )
+            )
+        except Exception:
+            pass
+
+
+def build_persistent_reply_keyboard(user: dict[str, Any] | None = None) -> ReplyKeyboardMarkup:
+    rows: list[list[KeyboardButton]] = []
+    base = resolve_public_webapp_url()
+    if base.startswith("https://"):
+        url = base
+        if user:
+            tok = create_signed_webapp_token(
+                telegram_id=user["telegram_id"],
+                username=user.get("username", ""),
+                first_name=user.get("first_name", ""),
+            )
+            sep = "&" if "?" in base else "?"
+            url = f"{base}{sep}token={tok}"
+        rows.append(
+            [KeyboardButton(text="🚀 QARA AI MINI APP TERMINALNI OCHISH", web_app=WebAppInfo(url=url))]
+        )
+
+    rows.extend(
+        [
             [
                 KeyboardButton(text="⚡ Signal XAUUSD"),
                 KeyboardButton(text="⚡ Signal BTCUSD"),
@@ -92,9 +165,9 @@ def build_persistent_reply_keyboard() -> ReplyKeyboardMarkup:
                 KeyboardButton(text="📓 Jurnal"),
                 KeyboardButton(text="🎓 Ta'lim (/learn)"),
             ],
-        ],
-        resize_keyboard=True,
+        ]
     )
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
 
 def format_qara_signal_message(sig: dict[str, Any]) -> str:
@@ -236,6 +309,13 @@ async def cmd_start(message: Message) -> None:
     role_badge = "🛡 ADMIN" if user["is_admin"] else "👤 TRADER"
     strat_name = STRATEGIES.get(user["selected_strategy"], STRATEGIES["SMC_ICT"])["name"]
 
+    webapp_hint = ""
+    if not resolve_public_webapp_url() and user["is_admin"]:
+        webapp_hint = (
+            "\n\n💡 <b>Admin eslatma (Mini App tugmasini chiqarish uchun):</b>\n"
+            "Railway'da <b>Settings → Networking → Generate Domain</b> tugmasini bosing (yoki <code>WEBAPP_URL</code> ga Railway HTTPS manzilini kiriting) — Mini App tugmasi avtomatik chiqadi!"
+        )
+
     await message.answer(
         f"🤖 <b>QARA AI TRADER</b> — Institutional Trading Agent\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -249,9 +329,10 @@ async def cmd_start(message: Message) -> None:
         f"• <code>/strategy</code> — Strategiyani o'zgartirish\n"
         f"• <code>/journal</code> — Trading kundaligi\n"
         f"• <code>/learn</code> — Professional treyding darslari\n\n"
-        f"⚠️ <i>Eslatma: Bozorlarda 100% kafolat yo'q. Barcha signallar ehtimollikka asoslanadi va faqat siz tasdiqlasangizgina bitim ochiladi!</i>",
+        f"⚠️ <i>Eslatma: Bozorlarda 100% kafolat yo'q. Barcha signallar ehtimollikka asoslanadi va faqat siz tasdiqlasangizgina bitim ochiladi!</i>"
+        f"{webapp_hint}",
         parse_mode=ParseMode.HTML,
-        reply_markup=build_persistent_reply_keyboard(),
+        reply_markup=build_persistent_reply_keyboard(user),
     )
     await message.answer(
         "👇 <b>Ishchi boshqaruv paneli:</b>",

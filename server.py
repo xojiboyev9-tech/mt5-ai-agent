@@ -31,7 +31,9 @@ from ai_engine import (
     calculate_risk_plan,
 )
 from bot import (
+    configure_bot_webapp_menu,
     create_telegram_bot,
+    resolve_public_webapp_url,
     send_telegram_close_alert,
     send_telegram_signal_alert,
 )
@@ -137,6 +139,7 @@ async def lifespan(app: FastAPI):
     if bot_instance and dp_instance:
         with contextlib.suppress(Exception):
             await bot_instance.delete_webhook(drop_pending_updates=False)
+            await configure_bot_webapp_menu(bot_instance)
         tasks.append(
             asyncio.create_task(
                 dp_instance.start_polling(bot_instance, handle_signals=False)
