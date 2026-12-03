@@ -817,16 +817,72 @@ XAUUSD (Oltin), EURUSD, GBPUSD yoki US30 / NAS100 bo'yicha savolingizni yozing �
 
     <!-- TAB 4: MT5 ULANISH VA RISK SOZLAMALARI -->
     <section id="viewSettings" class="tab-view">
+      <!-- Exness / MT5 Demo & Real Quick Connect Card -->
       <div class="glass-card">
         <div class="sec-head" style="margin-top: 0;">
-          <h3>MT5 Hisob va Risk Sozlamalari</h3>
+          <h3>➕ Exness / MT5 Demo Hisob Ulash</h3>
+          <span id="connectedMt5Badge" class="badge-count">Ulashga tayyor</span>
+        </div>
+        <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">
+          Telefoningizdagi <b>Exness Demo</b> (yoki istalgan broker MT5) hisobingizni kiriting — tasdiqlangan signallar to'g'ridan-to'g'ri MT5 ilovangizda ochiladi:
+        </p>
+        <form id="exnessConnectForm">
+          <div class="form-group">
+            <label for="mt5LoginInput">MT5 Login raqami</label>
+            <input id="mt5LoginInput" type="text" inputmode="numeric" class="text-field" placeholder="Masalan: 185492011" required />
+          </div>
+
+          <div class="form-group">
+            <label for="mt5PasswordInput">MT5 Savdo Paroli (Investor parol emas)</label>
+            <input id="mt5PasswordInput" type="password" class="text-field" placeholder="MT5 savdo parolingiz" required />
+          </div>
+
+          <div class="form-group">
+            <label for="mt5ServerInput">MT5 Server nomi (Exness Trial / Real)</label>
+            <input id="mt5ServerInput" list="exnessServersList" type="text" class="text-field" placeholder="Masalan: Exness-MT5Trial8" required />
+            <datalist id="exnessServersList">
+              <option value="Exness-MT5Trial"></option>
+              <option value="Exness-MT5Trial5"></option>
+              <option value="Exness-MT5Trial6"></option>
+              <option value="Exness-MT5Trial7"></option>
+              <option value="Exness-MT5Trial8"></option>
+              <option value="Exness-MT5Trial9"></option>
+              <option value="Exness-MT5Trial10"></option>
+              <option value="Exness-MT5Trial11"></option>
+              <option value="Exness-MT5Real"></option>
+            </datalist>
+          </div>
+
+          <div class="form-group">
+            <label for="mt5SuffixSelect">Simvol qo'shimchasi (Exness Standard hisobda "m" bo'ladi)</label>
+            <select id="mt5SuffixSelect" class="text-field">
+              <option value="m">Exness Standard / Demo — "m" (XAUUSDm, EURUSDm)</option>
+              <option value="">Standart / Raw / Zero — qo'shimchasiz (XAUUSD)</option>
+              <option value="c">Cent hisob — "c" (XAUUSDc)</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="mt5MetaTokenQuick">MetaApi Cloud Token (<a href="https://app.metaapi.cloud" target="_blank" style="color:var(--gold-light);">app.metaapi.cloud</a> bepul ko'prik kaliti)</label>
+            <input id="mt5MetaTokenQuick" type="password" class="text-field" placeholder="Agar oldin kiritgan bo'lsangiz bo'sh qoldiring" />
+          </div>
+
+          <button type="submit" id="btnConnectExness" class="liquid-btn liquid-btn-buy" style="width: 100%;">
+            🔗 Exness / MT5 Hisobni Ulash
+          </button>
+        </form>
+      </div>
+
+      <div class="glass-card">
+        <div class="sec-head" style="margin-top: 0;">
+          <h3>Rejim va Risk Sozlamalari</h3>
         </div>
         <form id="settingsForm">
           <div class="form-group">
-            <label for="cfgBrokerMode">Ulanish rejimi</label>
+            <label for="cfgBrokerMode">Faol Savdo Rejimi</label>
             <select id="cfgBrokerMode" class="text-field">
-              <option value="simulator">Demo Simulyator ($10,000 virtual hisob)</option>
-              <option value="metaapi">MetaApi.cloud (Kompyutersiz Real/Demo MT5)</option>
+              <option value="simulator">Ichki Demo Simulyator ($10,000 virtual hisob)</option>
+              <option value="metaapi">Ulangan Exness / MT5 Cloud hisob (MetaApi)</option>
               <option value="mt5_bridge">Windows VPS MT5 Bridge (Rasmiy Python kutubxona)</option>
             </select>
           </div>
@@ -848,7 +904,7 @@ XAUUSD (Oltin), EURUSD, GBPUSD yoki US30 / NAS100 bo'yicha savolingizni yozing �
             </div>
             <div class="form-group">
               <label for="cfgMetaAccId">MetaApi Account ID</label>
-              <input id="cfgMetaAccId" type="text" class="text-field" placeholder="MT5 ulangan Account ID" />
+              <input id="cfgMetaAccId" type="text" class="text-field" placeholder="Avtomatik to'ldiriladi" />
             </div>
           </div>
 
@@ -871,13 +927,13 @@ XAUUSD (Oltin), EURUSD, GBPUSD yoki US30 / NAS100 bo'yicha savolingizni yozing �
 
       <div class="glass-card">
         <div class="sec-head" style="margin-top: 0;">
-          <h3>Demo Simulyator boshqaruvi</h3>
+          <h3>Ichki Demo Simulyator boshqaruvi</h3>
         </div>
         <p style="font-size: 12.5px; color: var(--text-secondary); margin-bottom: 12px;">
-          Demo simulyator balansini boshlang'ich <strong>$10,000.00</strong> holatiga qaytarish va ochiq demo bitimlarni yopish:
+          Ichki simulyator balansini boshlang'ich <strong>$10,000.00</strong> holatiga qaytarish va ochiq demo bitimlarni yopish:
         </p>
         <button id="btnResetDemo" type="button" class="liquid-btn liquid-btn-sell" style="width: 100%;">
-          🔄 Demo balansni $10,000 ga tiklash
+          🔄 Ichki Demo balansni $10,000 ga tiklash
         </button>
       </div>
     </section>
@@ -1353,12 +1409,30 @@ XAUUSD (Oltin), EURUSD, GBPUSD yoki US30 / NAS100 bo'yicha savolingizni yozing �
         renderPositions();
         drawCandlestickChart();
 
+        if (data.settings) {
+          const badge = document.getElementById('connectedMt5Badge');
+          if (data.settings.mt5_login && data.settings.broker_mode === 'metaapi') {
+            badge.textContent = `✅ ${data.settings.mt5_login} (${data.settings.mt5_server})`;
+          } else {
+            badge.textContent = 'Ichki Simulyator';
+          }
+        }
+
         if (populateSettings && data.settings) {
           document.getElementById('cfgBrokerMode').value = data.settings.broker_mode;
           document.getElementById('cfgRiskPercent').value = data.settings.risk_percent;
           document.getElementById('cfgMinConf').value = data.settings.min_confidence;
           document.getElementById('cfgMetaAccId').value = data.settings.metaapi_account_id || '';
           document.getElementById('cfgBridgeUrl').value = data.settings.mt5_bridge_url || '';
+          if (data.settings.mt5_login) {
+            document.getElementById('mt5LoginInput').value = data.settings.mt5_login;
+          }
+          if (data.settings.mt5_server) {
+            document.getElementById('mt5ServerInput').value = data.settings.mt5_server;
+          }
+          if (typeof data.settings.mt5_symbol_suffix === 'string') {
+            document.getElementById('mt5SuffixSelect').value = data.settings.mt5_symbol_suffix;
+          }
           document.getElementById('cfgBrokerMode').dispatchEvent(new Event('change'));
         }
       } catch (e) {
@@ -1430,6 +1504,38 @@ XAUUSD (Oltin), EURUSD, GBPUSD yoki US30 / NAS100 bo'yicha savolingizni yozing �
       }
     });
 
+    // Direct Exness / MT5 Demo & Real Connect Form
+    document.getElementById('exnessConnectForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('btnConnectExness');
+      btn.disabled = true;
+      btn.textContent = '⏳ MT5 serveriga ulanilmoqda...';
+      try {
+        const payload = {
+          login: document.getElementById('mt5LoginInput').value.trim(),
+          password: document.getElementById('mt5PasswordInput').value,
+          server: document.getElementById('mt5ServerInput').value.trim(),
+          symbol_suffix: document.getElementById('mt5SuffixSelect').value,
+          account_name: `Exness ${document.getElementById('mt5LoginInput').value.trim()}`,
+        };
+        const tok = document.getElementById('mt5MetaTokenQuick').value.trim();
+        if (tok) payload.metaapi_token = tok;
+
+        const res = await apiCall('/api/mt5/connect', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        document.getElementById('mt5PasswordInput').value = '';
+        showToast(`✅ ${res.server} (${res.login}) muvaffaqiyatli ulandi!`);
+        await refreshDashboard(true);
+      } catch (err) {
+        showToast(`⚠️ ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🔗 Exness / MT5 Hisobni Ulash';
+      }
+    });
+
     // Settings Save & Demo Reset
     document.getElementById('settingsForm').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1438,6 +1544,7 @@ XAUUSD (Oltin), EURUSD, GBPUSD yoki US30 / NAS100 bo'yicha savolingizni yozing �
         risk_percent: parseFloat(document.getElementById('cfgRiskPercent').value),
         min_confidence: parseInt(document.getElementById('cfgMinConf').value, 10),
         mt5_bridge_url: document.getElementById('cfgBridgeUrl').value.trim(),
+        mt5_symbol_suffix: document.getElementById('mt5SuffixSelect').value,
       };
       const metaToken = document.getElementById('cfgMetaToken').value.trim();
       const metaAcc = document.getElementById('cfgMetaAccId').value.trim();

@@ -155,6 +155,12 @@ async def cmd_start(message: Message) -> None:
                 InlineKeyboardButton(text="📂 Ochiq bitimlar", callback_data="menu_positions"),
                 InlineKeyboardButton(text="💼 Hisob holati", callback_data="menu_account"),
             ],
+            [
+                InlineKeyboardButton(
+                    text="🔗 Exness / MT5 Demo hisob ulash",
+                    callback_data="menu_connect_mt5",
+                )
+            ],
         ]
     )
     await message.answer(
@@ -347,6 +353,102 @@ async def cb_menu_account(cb: CallbackQuery) -> None:
 async def cb_menu_positions(cb: CallbackQuery) -> None:
     await cb.answer()
     await cmd_positions(cb.message)
+
+
+@router.callback_query(F.data == "menu_connect_mt5")
+async def cb_menu_connect_mt5(cb: CallbackQuery) -> None:
+    await cb.answer()
+    saved_login = db.get_setting("mt5_login", "")
+    saved_srv = db.get_setting("mt5_server", "")
+    status_line = (
+        f"✅ Hozir ulangan hisob: <code>{saved_login}</code> ({saved_srv})\n\n"
+        if saved_login
+        else "ℹ️ Hozir <b>Ichki Demo Simulyator ($10,000)</b> ishlamoqda.\n\n"
+    )
+    await cb.message.answer(
+        f"🔗 <b>Exness / MT5 Demo yoki Real hisobni ulash</b>\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"{status_line}"
+        f"Telefoningizdagi <b>Exness MT5 Demo</b> hisobingizni kompyutersiz ulash uchun:\n"
+        f"1️⃣ <a href='https://app.metaapi.cloud/'>app.metaapi.cloud</a> saytidan bepul API Token oling va <code>/token TOKENINGIZ</code> deb yuboring.\n"
+        f"2️⃣ So'ng Exness MT5 ma'lumotlaringizni quyidagicha yuboring:\n\n"
+        f"<code>/connect LOGIN PAROL SERVER SUFFIX</code>\n\n"
+        f"📌 <b>Exness Demo misoli</b> (Exness'da simvollar oxirida <code>m</code> harfi bo'lsa oxiriga <code>m</code> yozing):\n"
+        f"<code>/connect 18549201 MyPass123 Exness-MT5Trial8 m</code>\n\n"
+        f"🔒 <i>Xavfsizlik uchun parol yozilgan xabaringizni bot darhol chatdan o'chirib tashlaydi!</i>\n"
+        f"🔄 Qayta ichki simulyatorga o'tish uchun: <code>/simulator</code>",
+        parse_mode=ParseMode.HTML,
+        disable_web_page_preview=True,
+    )
+
+
+@router.message(Command("token"))
+async def cmd_set_metaapi_token(message: Message) -> None:
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2 or not parts[1].strip():
+        await message.answer("Foydalanish: <code>/token METAAPI_TOKENINGIZ</code>", parse_mode=ParseMode.HTML)
+        return
+    token = parts[1].strip()
+    try:
+        await message.delete()
+    except Exception:
+        pass
+    db.update_settings({"metaapi_token": token})
+    await message.answer(
+        "✅ <b>MetaApi Token xavfsiz saqlandi!</b>\n"
+        "Endi Exness Demo hisobingizni ulash uchun yuboring:\n"
+        "<code>/connect LOGIN PAROL Exness-MT5Trial8 m</code>",
+        parse_mode=ParseMode.HTML,
+    )
+
+
+@router.message(Command("connect"))
+async def cmd_connect_mt5(message: Message) -> None:
+    parts = (message.text or "").split()
+    if len(parts) < 4:
+        await message.answer(
+            "⚠️ Format: <code>/connect LOGIN PAROL SERVER [SUFFIX]</code>\n"
+            "Misol (Exness Demo): <code>/connect 18549201 Parol123 Exness-MT5Trial8 m</code>",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    login, password, server = parts[1], parts[2], parts[3]
+    suffix = parts[4] if len(parts) >= 5 else ""
+
+    # Parol chat tarixida qolmasligi uchun foydalanuvchi xabarini darhol o'chiramiz
+    try:
+        await message.delete()
+    except Exception:
+        pass
+
+    wait_msg = await message.answer(f"⏳ <b>{server}</b> ({login}) hisobiga ulanilmoqda...", parse_mode=ParseMode.HTML)
+    try:
+        res = await broker.provision_mt5_account_via_metaapi(
+            login=login,
+            password=password,
+            server=server,
+            account_name=f"MT5 {login}",
+            symbol_suffix=suffix,
+        )
+        await wait_msg.edit_text(
+            f"✅ <b>Exness / MT5 hisob muvaffaqiyatli ulandi!</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"👤 Login: <code>{res['login']}</code>\n"
+            f"🖥 Server: <code>{res['server']}</code>\n"
+            f"🔤 Simvol suffiksi: <code>{res['symbol_suffix'] or 'yo`q (standart)'}</code>\n\n"
+            f"🎯 Endi <b>«✅ Tasdiqlash»</b> tugmasini bosgan har bir signalingiz to'g'ridan-to'g'ri "
+            f"telefoningizdagi <b>MetaTrader 5</b> ilovasida ochiladi!",
+            parse_mode=ParseMode.HTML,
+        )
+    except Exception as exc:
+        await wait_msg.edit_text(f"❌ <b>Ulashda xatolik:</b> {exc}", parse_mode=ParseMode.HTML)
+
+
+@router.message(Command("simulator"))
+async def cmd_switch_simulator(message: Message) -> None:
+    db.update_settings({"broker_mode": "simulator"})
+    await message.answer("🔄 Tizim <b>Ichki Demo Simulyator ($10,000)</b> rejimiga o'tkazildi.", parse_mode=ParseMode.HTML)
 
 
 @router.message(F.text)

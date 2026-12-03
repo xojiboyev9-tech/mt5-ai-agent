@@ -183,8 +183,21 @@ class SettingsUpdateRequest(BaseModel):
     min_confidence: int | None = None
     metaapi_token: str | None = None
     metaapi_account_id: str | None = None
+    mt5_login: str | None = None
+    mt5_server: str | None = None
+    mt5_account_name: str | None = None
+    mt5_symbol_suffix: str | None = None
     mt5_bridge_url: str | None = None
     mt5_bridge_secret: str | None = None
+
+
+class MT5ConnectRequest(BaseModel):
+    login: str
+    password: str
+    server: str
+    account_name: str = "Exness MT5 Demo"
+    metaapi_token: str | None = None
+    symbol_suffix: str = ""
 
 
 class ChatRequest(BaseModel):
@@ -333,6 +346,24 @@ async def api_update_settings(req: SettingsUpdateRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Noto'g'ri broker_mode")
     updated = db.update_settings(payload)
     return {"ok": True, "settings": updated}
+
+
+@app.post("/api/mt5/connect")
+async def api_connect_mt5_account(req: MT5ConnectRequest) -> dict[str, Any]:
+    if not req.login.strip() or not req.password or not req.server.strip():
+        raise HTTPException(status_code=400, detail="MT5 Login, Parol va Server to'ldirilishi shart!")
+    try:
+        res = await broker.provision_mt5_account_via_metaapi(
+            login=req.login,
+            password=req.password,
+            server=req.server,
+            account_name=req.account_name,
+            metaapi_token=req.metaapi_token,
+            symbol_suffix=req.symbol_suffix,
+        )
+        return {"ok": True, **res, "settings": db.get_all_settings()}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/api/chat")
