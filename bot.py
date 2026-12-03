@@ -1,17 +1,22 @@
 """
-MT5 AI Trading Agent — Telegram Bot (aiogram 3).
-Foydalanuvchiga:
-1. `/start` — Mobil WebApp (Terminal) ochish tugmasi + tezkor buyruqlar menyusi
-2. `/scan`  — Barcha tanlangan instrumentlarni (XAUUSD, EURUSD, GBPUSD, US30, NAS100) AI tahlil qilish
-3. Har bir yangi signal uchun Inline tasdiqlash kartasi:
-   [ ✅ Tasdiqlash va MT5 da ochish ]  [ ❌ Bekor qilish ]
-4. `/positions` — Ochiq bitimlar ro'yxati va bir tugma bilan yopish / Breakeven (BE) ga o'tkazish
-5. `/account` — Balans, Equity va Win-rate hisoboti
+QARA AI TRADER — Professional Telegram Bot (aiogram 3).
+Foydalanuvchini Telegram ID orqali shaxsiy profiliga biriktiradi, Railway ADMIN_CHAT_ID
+orqali Admin huquqini taniydi va quyidagi barcha maxsus buyruq hamda tugmalarni taqdim etadi:
+- `/start`           — Asosiy savdo menyusi, Mini App tugmasi va ishchi klaviatura
+- `/signal SYMBOL`   — Tanlangan strategiya bo'yicha rasmiy 13-qatorli Signal yaratish
+- `/analyze SYMBOL`  — 4 blokli (📊 Tahlil, 📈 Setup, ⚠ Risk, 🧠 Xulosa) chuqur institutsional tahlil
+- `/risk 1000`       — Kapital va Lot Size risk-menejment kalkulyatori (1% tavsiya, 2% max)
+- `/journal`         — Trading kundaligi va savdo statistikasi
+- `/strategy`        — Savdo strategiyasini tanlash (SMC+ICT, Price Action, Trend, Scalping, Swing/Wyckoff)
+- `/learn`           — SMC, ICT, Wyckoff va Risk Management bo'yicha professional ta'lim darslari
+- `/profile`         — Foydalanuvchi profili, xavfsizlik holati va ulangan MT5 hisob ma'lumoti
+- `/admin`           — Faqat `ADMIN_CHAT_ID` uchun tizim va foydalanuvchilar statistikasi
 """
 
 from __future__ import annotations
 
 import os
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from aiogram import Bot, Dispatcher, F, Router
@@ -21,116 +26,167 @@ from aiogram.types import (
     CallbackQuery,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    KeyboardButton,
     Message,
+    ReplyKeyboardMarkup,
     WebAppInfo,
 )
 
 import database as db
-from ai_engine import analyze_symbol, answer_trader_question
+from ai_engine import (
+    DISCLAIMER_BY_LANG,
+    STRATEGIES,
+    analyze_symbol,
+    answer_qara_ai_chat,
+    calculate_risk_plan,
+)
 from market_data import INSTRUMENTS, market_feed
 from mt5_adapter import broker
+from security import create_signed_webapp_token, is_admin_telegram_id
 
 router = Router()
 
 
-def format_signal_message(sig: dict[str, Any]) -> str:
-    from datetime import datetime, timedelta, timezone
-
-    tz_uz = timezone(timedelta(hours=5))
-    now_uz = datetime.now(tz_uz).strftime("%H:%M:%S")
-    side_emoji = "🟢 BUY (XARID)" if sig["side"] == "BUY" else "🔴 SELL (SOTUV)"
-    ind = sig.get("indicators", {})
-    quote = market_feed.get_quote(sig["symbol"])
-    src_badge = "🟢 LIVE SPOT" if quote.get("source") == "live_spot" else "🟡 DEMO"
-    return (
-        f"🤖 <b>MT5 AI SIGNAL #{sig['id']}</b>  |  {src_badge}\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
-        f"📌 <b>Instrument:</b> <code>{sig['symbol']}</code> ({sig['timeframe']})\n"
-        f"🕒 <b>Jonli vaqt:</b> <code>{now_uz}</code> (Spot: <code>{quote['bid']} / {quote['ask']}</code>)\n"
-        f"🎯 <b>Yo'nalish:</b> <b>{side_emoji}</b>\n"
-        f"🔥 <b>AI Ishonch:</b> <b>{sig['confidence']}%</b> ({sig['strategy']})\n\n"
-        f"💵 <b>Kirish (Entry):</b> <code>{sig['entry_price']}</code>\n"
-        f"🛡 <b>Stop Loss:</b> <code>{sig['stop_loss']}</code>\n"
-        f"💰 <b>Take Profit:</b> <code>{sig['take_profit']}</code>\n"
-        f"⚖️ <b>Risk / Reward:</b> <code>1 : {sig['risk_reward']}</code>\n"
-        f"📦 <b>Tavsiya Lot:</b> <code>{sig['lot_size']} lot</code>\n\n"
-        f"📊 <b>Indikatorlar:</b> RSI: <code>{ind.get('rsi14', '-')}</code> | "
-        f"SMC: <code>{ind.get('smc_zone', '-')}</code>\n"
-        f"🧠 <b>AI Tahlil:</b> <i>{sig['reasoning']}</i>\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
-        f"⚠️ <i>Faqat siz tasdiqlasangizgina MT5 da bitim ochiladi:</i>"
+def _bind_user_from_tg(tg_user: Any) -> dict[str, Any]:
+    if not tg_user:
+        return db.ensure_user(100000001)
+    return db.ensure_user(
+        telegram_id=int(tg_user.id),
+        username=tg_user.username or "",
+        first_name=tg_user.first_name or "Trader",
+        language=tg_user.language_code or "uz",
     )
 
 
-def build_signal_keyboard(signal_id: int, lot_size: float, symbol: str = "XAUUSD") -> InlineKeyboardMarkup:
-    webapp_url = os.getenv("WEBAPP_URL", "").strip()
+def _webapp_button_for_user(user: dict[str, Any], label: str = "🚀 QARA AI Mini App Terminal") -> InlineKeyboardButton | None:
+    base = os.getenv("WEBAPP_URL", "").strip().rstrip("/")
+    if not base.startswith("https://"):
+        return None
+    signed_tok = create_signed_webapp_token(
+        telegram_id=user["telegram_id"],
+        username=user.get("username", ""),
+        first_name=user.get("first_name", ""),
+    )
+    sep = "&" if "?" in base else "?"
+    return InlineKeyboardButton(
+        text=label,
+        web_app=WebAppInfo(url=f"{base}{sep}token={signed_tok}"),
+    )
+
+
+def build_persistent_reply_keyboard() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [
+                KeyboardButton(text="⚡ Signal XAUUSD"),
+                KeyboardButton(text="⚡ Signal BTCUSD"),
+                KeyboardButton(text="📡 Jonli Narxlar"),
+            ],
+            [
+                KeyboardButton(text="📂 Ochiq Bitimlar"),
+                KeyboardButton(text="📜 Savdo Tarixi"),
+                KeyboardButton(text="🎯 Strategiyalar"),
+            ],
+            [
+                KeyboardButton(text="👤 Profil & MT5 Ulash"),
+                KeyboardButton(text="📓 Jurnal"),
+                KeyboardButton(text="🎓 Ta'lim (/learn)"),
+            ],
+        ],
+        resize_keyboard=True,
+    )
+
+
+def format_qara_signal_message(sig: dict[str, Any]) -> str:
+    """Foydalanuvchi talab qilgan rasmiy QARA AI TRADER 13-bandli signal formati."""
+    ind = sig.get("indicators", {})
+    confs = sig.get("confirmations") or ["SMC + Multi-Indicator Confluence"]
+    conf_text = ", ".join(confs[:4])
+    disclaimer = ind.get("disclaimer") or DISCLAIMER_BY_LANG["uz"]
+    side_icon = "🟢 BUY" if sig["side"] == "BUY" else "🔴 SELL"
+
+    return (
+        f"🤖 <b>QARA AI TRADER — SIGNAL #{sig['id']}</b>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"📊 <b>Instrument:</b> <code>{sig['symbol']}</code> ({sig['timeframe']} • {side_icon})\n"
+        f"📈 <b>Trend:</b> {sig.get('trend', 'BULLISH')}\n"
+        f"🎯 <b>Entry:</b> <code>{sig['entry_price']}</code>\n"
+        f"🛑 <b>Stop Loss:</b> <code>{sig['stop_loss']}</code>\n"
+        f"✅ <b>Take Profit 1:</b> <code>{sig.get('tp1', sig['take_profit'])}</code>\n"
+        f"✅ <b>Take Profit 2:</b> <code>{sig.get('tp2', sig['take_profit'])}</code> <i>(Asosiy)</i>\n"
+        f"✅ <b>Take Profit 3:</b> <code>{sig.get('tp3', sig['take_profit'])}</code>\n"
+        f"⚖ <b>Risk/Reward:</b> <code>1 : {sig['risk_reward']}</code> (Tavsiya lot: <code>{sig['lot_size']}</code>)\n"
+        f"🔥 <b>Signal Strength:</b> <b>{sig['confidence']}%</b> <i>(Strategiya: {sig.get('strategy', 'SMC_ICT')})</i>\n"
+        f"📉 <b>Risk Level:</b> {sig.get('risk_level', '1% Risk')}\n"
+        f"🧠 <b>Analysis:</b> {sig['reasoning']}\n"
+        f"📋 <b>Confirmation:</b> {conf_text}\n"
+        f"⚠ <b>Disclaimer:</b> <i>{disclaimer}</i>"
+    )
+
+
+def build_signal_keyboard(sig: dict[str, Any], user: dict[str, Any]) -> InlineKeyboardMarkup:
+    sid = sig["id"]
+    lot = sig["lot_size"]
+    sym = sig["symbol"]
     rows = [
         [
             InlineKeyboardButton(
-                text=f"✅ Tasdiqlash ({lot_size} lot)",
-                callback_data=f"sig_confirm:{signal_id}",
+                text=f"✅ Tasdiqlash • Ochish ({lot} lot)",
+                callback_data=f"sig_confirm:{sid}",
             ),
             InlineKeyboardButton(
                 text="❌ Rad etish",
-                callback_data=f"sig_reject:{signal_id}",
+                callback_data=f"sig_reject:{sid}",
             ),
         ],
         [
             InlineKeyboardButton(
-                text=f"🔄 Jonli narxda qayta tahlil ({symbol})",
-                callback_data=f"sig_refresh:{symbol}",
-            )
+                text=f"🔄 Yangilash ({sym})",
+                callback_data=f"sig_refresh:{sym}",
+            ),
+            InlineKeyboardButton(
+                text="🎯 Strategiyani almashtirish",
+                callback_data="menu_strategy",
+            ),
         ],
     ]
-    if webapp_url.startswith("https://"):
-        rows.append(
-            [
-                InlineKeyboardButton(
-                    text="📱 Grafik va Lotni o'zgartirish (Mini App)",
-                    web_app=WebAppInfo(url=webapp_url),
-                )
-            ]
-        )
+    wb = _webapp_button_for_user(user, "📱 Mini App Terminalda ko'rish")
+    if wb:
+        rows.append([wb])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def _resolve_admin_chat_id() -> str:
-    return (
-        os.getenv("ADMIN_CHAT_ID", "").strip()
-        or db.get_setting("admin_chat_id", "").strip()
-    )
-
-
-async def send_telegram_signal_alert(bot: Bot | None, sig: dict[str, Any]) -> None:
-    admin_chat = _resolve_admin_chat_id()
-    if not bot or not admin_chat:
+async def send_telegram_signal_alert(bot: Bot | None, user_id: int, sig: dict[str, Any]) -> None:
+    if not bot:
         return
+    user = db.get_user(user_id)
     try:
         await bot.send_message(
-            chat_id=int(admin_chat),
-            text=format_signal_message(sig),
+            chat_id=int(user_id),
+            text=format_qara_signal_message(sig),
             parse_mode=ParseMode.HTML,
-            reply_markup=build_signal_keyboard(sig["id"], sig["lot_size"], sig["symbol"]),
+            reply_markup=build_signal_keyboard(sig, user),
         )
     except Exception:
         pass
 
 
 async def send_telegram_close_alert(bot: Bot | None, pos: dict[str, Any]) -> None:
-    admin_chat = _resolve_admin_chat_id()
-    if not bot or not admin_chat:
+    if not bot or not pos.get("user_id"):
         return
     pnl = pos["pnl"]
-    icon = "✅ FOYDA" if pnl >= 0 else "🛑 ZARAR"
+    icon = "✅ TAKE PROFIT / FOYDA" if pnl >= 0 else "🛑 STOP LOSS / ZARAR"
     try:
         await bot.send_message(
-            chat_id=int(admin_chat),
+            chat_id=int(pos["user_id"]),
             text=(
-                f"{icon} — <b>MT5 Bitim #{pos['ticket']} yopildi!</b>\n"
-                f"Instrument: <code>{pos['symbol']}</code> ({pos['side']} {pos['lot_size']} lot)\n"
-                f"Sabab: <b>{pos.get('close_reason', 'MANUAL')}</b>\n"
-                f"Yopilish narxi: <code>{pos.get('close_price')}</code>\n"
-                f"Natija: <b>{pnl:+.2f} USD</b>"
+                f"{icon}\n"
+                f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                f"🎫 <b>Bitim #{pos['ticket']} yopildi!</b>\n"
+                f"📊 Instrument: <code>{pos['symbol']}</code> ({pos['side']} • {pos['lot_size']} lot)\n"
+                f"📌 Sabab: <b>{pos.get('close_reason', 'MANUAL')}</b>\n"
+                f"💵 Yopilish narxi: <code>{pos.get('close_price')}</code>\n"
+                f"💰 Natija: <b>{pnl:+.2f} USD</b>"
             ),
             parse_mode=ParseMode.HTML,
         )
@@ -138,27 +194,434 @@ async def send_telegram_close_alert(bot: Bot | None, pos: dict[str, Any]) -> Non
         pass
 
 
-def _build_live_prices_text() -> tuple[str, InlineKeyboardMarkup]:
-    from datetime import datetime, timedelta, timezone
+def build_main_inline_menu(user: dict[str, Any]) -> InlineKeyboardMarkup:
+    rows = []
+    wb = _webapp_button_for_user(user, "🚀 QARA AI TRADER — Mini App Ochish")
+    if wb:
+        rows.append([wb])
+    rows.extend(
+        [
+            [
+                InlineKeyboardButton(text="📡 Jonli Spot Narxlar", callback_data="menu_prices"),
+                InlineKeyboardButton(text="🎯 Strategiya tanlash", callback_data="menu_strategy"),
+            ],
+            [
+                InlineKeyboardButton(text="⚡ XAUUSD Signal", callback_data="scan_sym:XAUUSD"),
+                InlineKeyboardButton(text="⚡ EURUSD Signal", callback_data="scan_sym:EURUSD"),
+            ],
+            [
+                InlineKeyboardButton(text="⚡ BTCUSD Signal", callback_data="scan_sym:BTCUSD"),
+                InlineKeyboardButton(text="⚡ NAS100 Signal", callback_data="scan_sym:NAS100"),
+            ],
+            [
+                InlineKeyboardButton(text="📂 Ochiq Bitimlar", callback_data="menu_positions"),
+                InlineKeyboardButton(text="📜 Savdo Tarixi", callback_data="menu_history"),
+            ],
+            [
+                InlineKeyboardButton(text="👤 Profil & Xavfsizlik", callback_data="menu_profile"),
+                InlineKeyboardButton(text="🔗 MT5 / Exness Ulash", callback_data="menu_connect_mt5"),
+            ],
+        ]
+    )
+    if user.get("is_admin"):
+        rows.append(
+            [InlineKeyboardButton(text="🛡 Admin Panel (Railway Admin)", callback_data="menu_admin")]
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
+
+@router.message(Command("start"))
+async def cmd_start(message: Message) -> None:
+    user = _bind_user_from_tg(message.from_user)
+    role_badge = "🛡 ADMIN" if user["is_admin"] else "👤 TRADER"
+    strat_name = STRATEGIES.get(user["selected_strategy"], STRATEGIES["SMC_ICT"])["name"]
+
+    await message.answer(
+        f"🤖 <b>QARA AI TRADER</b> — Institutional Trading Agent\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"Salom, <b>{user['first_name']}</b>! ({role_badge} • ID: <code>{user['telegram_id']}</code>)\n"
+        f"🎯 <b>Faol strategiya:</b> <code>{strat_name}</code>\n"
+        f"💼 <b>Hisob rejimi:</b> <code>{user['broker_mode'].upper()}</code>\n\n"
+        f"📌 <b>Maxsus buyruqlar:</b>\n"
+        f"• <code>/signal XAUUSD</code> — Rasmiy 3-TP signal yaratish\n"
+        f"• <code>/analyze EURUSD</code> — To'liq SMC/ICT/Indikator tahlil\n"
+        f"• <code>/risk 1000</code> — Kapital va Lot Size hisoblash\n"
+        f"• <code>/strategy</code> — Strategiyani o'zgartirish\n"
+        f"• <code>/journal</code> — Trading kundaligi\n"
+        f"• <code>/learn</code> — Professional treyding darslari\n\n"
+        f"⚠️ <i>Eslatma: Bozorlarda 100% kafolat yo'q. Barcha signallar ehtimollikka asoslanadi va faqat siz tasdiqlasangizgina bitim ochiladi!</i>",
+        parse_mode=ParseMode.HTML,
+        reply_markup=build_persistent_reply_keyboard(),
+    )
+    await message.answer(
+        "👇 <b>Ishchi boshqaruv paneli:</b>",
+        parse_mode=ParseMode.HTML,
+        reply_markup=build_main_inline_menu(user),
+    )
+
+
+async def _generate_and_send_signal(target_msg: Message, user: dict[str, Any], symbol: str) -> None:
+    sym = symbol.upper().strip()
+    if sym not in INSTRUMENTS:
+        await target_msg.answer(
+            f"⚠️ Noma'lum instrument: <code>{sym}</code>.\n"
+            f"Mavjud aktivlar: <code>{', '.join(INSTRUMENTS.keys())}</code>",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    wait = await target_msg.answer(
+        f"⏳ <b>QARA AI TRADER</b> <code>{sym}</code> bozorini <b>{user['selected_strategy']}</b> strategiyasida tahlil qilmoqda...",
+        parse_mode=ParseMode.HTML,
+    )
+    await market_feed.refresh_realtime_spot_quotes()
+    acc = await broker.get_account_summary(user["telegram_id"])
+    candles, source = await market_feed.fetch_candles(sym, user["default_timeframe"])
+    quote = market_feed.get_quote(sym)
+    analysis = await analyze_symbol(
+        symbol=sym,
+        timeframe=user["default_timeframe"],
+        candles=candles,
+        quote=quote,
+        balance=acc["balance"],
+        risk_percent=user["risk_percent"],
+        strategy=user["selected_strategy"],
+        language=user.get("language", "uz"),
+        data_source=source,
+    )
+    saved = db.create_signal(user["telegram_id"], analysis)
+    try:
+        await wait.delete()
+    except Exception:
+        pass
+    await target_msg.answer(
+        format_qara_signal_message(saved),
+        parse_mode=ParseMode.HTML,
+        reply_markup=build_signal_keyboard(saved, user),
+    )
+
+
+@router.message(Command("signal"))
+async def cmd_signal(message: Message) -> None:
+    user = _bind_user_from_tg(message.from_user)
+    parts = (message.text or "").split()
+    sym = parts[1].upper() if len(parts) >= 2 else "XAUUSD"
+    await _generate_and_send_signal(message, user, sym)
+
+
+@router.message(Command("analyze"))
+async def cmd_analyze(message: Message) -> None:
+    user = _bind_user_from_tg(message.from_user)
+    parts = (message.text or "").split()
+    sym = parts[1].upper() if len(parts) >= 2 else "XAUUSD"
+    if sym not in INSTRUMENTS:
+        await message.answer(f"Mavjud simvollar: <code>{', '.join(INSTRUMENTS.keys())}</code>", parse_mode=ParseMode.HTML)
+        return
+
+    await market_feed.refresh_realtime_spot_quotes()
+    acc = await broker.get_account_summary(user["telegram_id"])
+    candles, source = await market_feed.fetch_candles(sym, user["default_timeframe"])
+    quote = market_feed.get_quote(sym)
+    a = await analyze_symbol(
+        symbol=sym,
+        timeframe=user["default_timeframe"],
+        candles=candles,
+        quote=quote,
+        balance=acc["balance"],
+        risk_percent=user["risk_percent"],
+        strategy=user["selected_strategy"],
+        language=user.get("language", "uz"),
+        data_source=source,
+    )
+    ind = a["indicators"]
+    pa_str = ", ".join(ind.get("pa_patterns") or ["Klassik shamcha muvozanati"])
+
+    text = (
+        f"📊 <b>Tahlil — {sym} ({a['timeframe']})</b>\n"
+        f"• Jonli Spot: <code>{quote['bid']} / {quote['ask']}</code> ({quote['change_pct']:+.2f}%)\n"
+        f"• Sessiya: <b>{ind['session']}</b> (<i>{ind['power_of_three']}</i>)\n"
+        f"• SMC / Wyckoff: <code>{ind['smc_zone']}</code> | <code>{ind['wyckoff']}</code>\n"
+        f"• Indikatorlar: RSI(14)=<code>{ind['rsi14']}</code>, ADX=<code>{ind['adx14']}</code>, "
+        f"SuperTrend=<code>{ind['supertrend']}</code>, Ichimoku=<code>{ind['ichimoku']}</code>, "
+        f"VWAP=<code>{ind['vwap']}</code>, POC=<code>{ind['poc']}</code>\n"
+        f"• Price Action: <i>{pa_str}</i>\n\n"
+        f"📈 <b>Setup ({a['strategy_label']})</b>\n"
+        f"• Yo'nalish: <b>{a['side']}</b> ({a['confidence']}% ehtimollik)\n"
+        f"• Entry: <code>{a['entry_price']}</code> | SL: <code>{a['stop_loss']}</code>\n"
+        f"• TP1: <code>{a['tp1']}</code> | TP2: <code>{a['tp2']}</code> | TP3: <code>{a['tp3']}</code>\n"
+        f"• Pivot S1/P/R1: <code>{ind['pivot_s1']}</code> / <code>{ind['pivot_p']}</code> / <code>{ind['pivot_r1']}</code>\n\n"
+        f"⚠ <b>Risk</b>\n"
+        f"• Tavsiya lot ({user['risk_percent']}% risk): <code>{a['lot_size']} lot</code> (R:R <code>1:{a['risk_reward']}</code>)\n"
+        f"• Bozor 100% kafolat bermaydi — kapitalning 1%–2% qoidasiga qat'iy amal qiling.\n\n"
+        f"🧠 <b>Xulosa</b>\n"
+        f"• {', '.join(a['confirmations'][:3])}."
+    )
+    saved = db.create_signal(user["telegram_id"], a)
+    await message.answer(text, parse_mode=ParseMode.HTML, reply_markup=build_signal_keyboard(saved, user))
+
+
+@router.message(Command("risk"))
+async def cmd_risk(message: Message) -> None:
+    user = _bind_user_from_tg(message.from_user)
+    parts = (message.text or "").split()
+    try:
+        capital = float(parts[1]) if len(parts) >= 2 else float((await broker.get_account_summary(user["telegram_id"]))["balance"])
+    except ValueError:
+        capital = 1000.0
+
+    plan = calculate_risk_plan(capital, user["risk_percent"])
+    lots = plan["sample_lots"]
+    await message.answer(
+        f"📊 <b>Tahlil — Risk Management (${plan['balance']:,.2f})</b>\n"
+        f"• Standart institutsional risk: <b>1% (${plan['recommended_risk_usd']:,.2f})</b>\n"
+        f"• Maksimal ruxsat etilgan bitim riski: <b>2% (${plan['max_trade_risk_usd']:,.2f})</b>\n"
+        f"• Kunlik maksimal Drawdown chegarasi (4%): <b>-${plan['max_daily_drawdown_usd']:,.2f}</b>\n\n"
+        f"📈 <b>Setup — 1% Risk uchun Tavsiya Lot Hajmlari</b>\n"
+        f"• <code>XAUUSD</code> (30 pip / $3 SL): <b>{lots['XAUUSD_30pips']} lot</b>\n"
+        f"• <code>EURUSD</code> (20 pip SL): <b>{lots['EURUSD_20pips']} lot</b>\n"
+        f"• <code>NAS100</code> (50 pt SL): <b>{lots['NAS100_50pts']} lot</b>\n"
+        f"• <code>BTCUSD</code> ($400 SL): <b>{lots['BTCUSD_400pts']} lot</b>\n\n"
+        f"⚠ <b>Risk</b>\n"
+        f"• Ketma-ket 3 ta SL bo'lsa, shu kungi savdoni to'xtating (Revenge Trading oldini olish).\n\n"
+        f"🧠 <b>Xulosa</b>\n"
+        f"• Lot o'lchami — uzoq muddatli daromadning 80% asosi hisoblanadi.",
+        parse_mode=ParseMode.HTML,
+    )
+
+
+@router.message(Command("strategy"))
+async def cmd_strategy(message: Message) -> None:
+    user = _bind_user_from_tg(message.from_user)
+    await _send_strategy_selector(message, user)
+
+
+async def _send_strategy_selector(target_msg: Message, user: dict[str, Any]) -> None:
+    cur = user["selected_strategy"]
+    rows = []
+    for key, info in STRATEGIES.items():
+        mark = "✅ " if key == cur else ""
+        rows.append(
+            [InlineKeyboardButton(text=f"{mark}{info['name']}", callback_data=f"set_strat:{key}")]
+        )
+    lines = ["🎯 <b>QARA AI TRADER — Strategiya Tanlash</b>\n━━━━━━━━━━━━━━━━━━━━━━"]
+    for key, info in STRATEGIES.items():
+        active = " <i>(Tanlangan)</i>" if key == cur else ""
+        lines.append(f"• <b>{info['name']}</b>{active}\n  <i>{info['desc']}</i>")
+    lines.append("\n👇 Signal qaysi strategiya asosida hisoblanishini tanlang:")
+    await target_msg.answer(
+        "\n".join(lines),
+        parse_mode=ParseMode.HTML,
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+
+
+@router.callback_query(F.data.startswith("set_strat:"))
+async def cb_set_strategy(cb: CallbackQuery) -> None:
+    user = _bind_user_from_tg(cb.from_user)
+    strat = cb.data.split(":", 1)[1].upper()
+    if strat not in STRATEGIES:
+        await cb.answer("Noma'lum strategiya")
+        return
+    updated = db.update_user_settings(user["telegram_id"], {"selected_strategy": strat})
+    await cb.answer(f"Strategiya o'zgardi: {STRATEGIES[strat]['name']}", show_alert=True)
+    try:
+        await cb.message.delete()
+    except Exception:
+        pass
+    await _send_strategy_selector(cb.message, updated)
+
+
+@router.message(Command("journal"))
+async def cmd_journal(message: Message) -> None:
+    user = _bind_user_from_tg(message.from_user)
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) == 2 and parts[1].strip():
+        db.add_journal_entry(user["telegram_id"], "XAUUSD", "Intizomli", parts[1].strip())
+        await message.answer("✅ Kundalik qaydingiz saqlandi!")
+
+    stats = db.get_user_performance_stats(user["telegram_id"])
+    entries = db.list_journal_entries(user["telegram_id"], limit=5)
+    notes_txt = (
+        "\n".join(f"• [{e['created_at'][:10]}] <b>{e['symbol']}</b> ({e['emotion']}): {e['note']}" for e in entries)
+        if entries
+        else "• Hozircha qaydlar yo'q. Qo'shish uchun: <code>/journal London sessiyasida FVG kutdim</code>"
+    )
+    await message.answer(
+        f"📓 <b>Trading Jurnal va Statistika</b>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"📊 Yopilgan bitimlar: <b>{stats['total_closed']} ta</b> (Yutuq: {stats['wins']} / Zarar: {stats['losses']})\n"
+        f"🏆 Win Rate: <b>{stats['win_rate']}%</b> | Profit Factor: <b>{stats['profit_factor']}</b>\n"
+        f"💰 Umumiy PnL: <b>{stats['realized_pnl']:+.2f} USD</b> | Bugungi PnL: <b>{stats['daily_pnl']:+.2f} USD</b>\n"
+        f"📉 Drawdown: <b>{stats['drawdown_pct']}%</b>\n\n"
+        f"📝 <b>Oxirgi kundalik qaydlari:</b>\n{notes_txt}",
+        parse_mode=ParseMode.HTML,
+    )
+
+
+@router.message(Command("learn"))
+async def cmd_learn(message: Message) -> None:
+    _bind_user_from_tg(message.from_user)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🏦 SMC (BOS, CHOCH, OB)", callback_data="learn_topic:smc"),
+                InlineKeyboardButton(text="🎯 ICT (FVG, OTE, Killzone)", callback_data="learn_topic:ict"),
+            ],
+            [
+                InlineKeyboardButton(text="🕯 Price Action & Wyckoff", callback_data="learn_topic:pa"),
+                InlineKeyboardButton(text="🛡 Risk & Psixologiya", callback_data="learn_topic:risk"),
+            ],
+        ]
+    )
+    await message.answer(
+        "🎓 <b>QARA AI TRADER — Akademiya</b>\n"
+        "O'rganmoqchi bo'lgan professional mavzungizni tanlang:",
+        parse_mode=ParseMode.HTML,
+        reply_markup=kb,
+    )
+
+
+@router.callback_query(F.data.startswith("learn_topic:"))
+async def cb_learn_topic(cb: CallbackQuery) -> None:
+    topic = cb.data.split(":", 1)[1]
+    lessons = {
+        "smc": (
+            "🏦 <b>Smart Money Concepts (SMC) Darsi</b>\n\n"
+            "📊 <b>Tahlil:</b> Yirik banklar likvidlik (retail treyderlarning Stop Loss'lari) joylashgan Equal Highs (EQH) va Equal Lows (EQL) ni ovlaydi.\n"
+            "📈 <b>Setup:</b>\n"
+            "1) <b>Liquidity Sweep:</b> Eski minimum/maksimum sindirilib narx tez qaytadi.\n"
+            "2) <b>CHOCH / MSS:</b> Bozor strukturasi o'zgaradi.\n"
+            "3) <b>Order Block (OB):</b> Impuls oldidagi oxirgi qarama-qarshi shamchadan kiriladi.\n"
+            "⚠ <b>Risk:</b> OB ostiga (yoki ustiga) qat'iy SL qo'yiladi (1% risk).\n"
+            "🧠 <b>Xulosa:</b> Har doim Discount (50% dan past) zonada BUY, Premium (50% dan yuqori) zonada SELL qidiring."
+        ),
+        "ict": (
+            "🎯 <b>ICT Metodologiyasi Darsi</b>\n\n"
+            "📊 <b>Tahlil:</b> Narx algoritmik ravishda likvidlikdan disbalansga (FVG) qarab harakatlanadi.\n"
+            "📈 <b>Setup:</b>\n"
+            "• <b>Kill Zones:</b> London Open (12:00–15:00 UZT) va NY Open (17:00–20:00 UZT).\n"
+            "• <b>Power of Three (AMD):</b> Asia = Accumulation, London = Manipulation (Judas Swing), NY = Distribution.\n"
+            "• <b>OTE:</b> Impulsning 61.8% – 78.6% Fibonacci qaytishida FVG ichidan kirish.\n"
+            "⚠ <b>Risk:</b> Yangiliklar (CPI, NFP, FOMC) chiqishidan 15 daqiqa oldin yangi pozitsiya ochmang.\n"
+            "🧠 <b>Xulosa:</b> Vaqt (Time) narxdan (Price) birlamchi."
+        ),
+        "pa": (
+            "🕯 <b>Price Action va Wyckoff Darsi</b>\n\n"
+            "📊 <b>Tahlil:</b> Wyckoff qonuniga ko'ra bozor 4 fazadan o'tadi: Accumulation -> Markup -> Distribution -> Markdown.\n"
+            "📈 <b>Setup:</b> Kuchli Support/Resistance yoki Volume POC darajasida <b>Pin Bar, Bullish/Bearish Engulfing</b> yoki <b>Fakey (Inside Bar yolg'on buzilishi)</b> shakllanganda kiriladi.\n"
+            "⚠ <b>Risk:</b> Trendga qarshi yolg'iz shamchaga ishonmang — Multi-Timeframe (H1 + M15) yo'nalishini birlashtiring.\n"
+            "🧠 <b>Xulosa:</b> Eng toza indikator — narxning o'zi va hajm (Volume)."
+        ),
+        "risk": (
+            "🛡 <b>Risk Management va Treyder Psixologiyasi</b>\n\n"
+            "📊 <b>Tahlil:</b> Hatto 45% Win-Rate bilan ham <code>1:2.5</code> Risk/Reward orqali hisobingiz barqaror o'sadi.\n"
+            "📈 <b>Setup:</b>\n"
+            "• 1 bitim riski = <b>1%</b> (maksimal 2%).\n"
+            "• TP1 urilganda pozitsiyani <b>Breakeven (Bez-ubitok)</b> ga ko'chiring.\n"
+            "⚠ <b>Risk:</b> FOMO (kechikish qo'rquvi) va Revenge Trading (zarardan keyin lotni kattalashtirish) hisobni kuydiruvchi yagona sababdir.\n"
+            "🧠 <b>Xulosa:</b> Professional treyder pul topishni emas, avvalo kapitalni yo'qotmaslikni o'ylaydi."
+        ),
+    }
+    await cb.answer()
+    await cb.message.answer(lessons.get(topic, lessons["smc"]), parse_mode=ParseMode.HTML)
+
+
+@router.message(Command("profile", "account"))
+async def cmd_profile(message: Message) -> None:
+    user = _bind_user_from_tg(message.from_user)
+    await _send_profile_card(message, user)
+
+
+async def _send_profile_card(target_msg: Message, user: dict[str, Any]) -> None:
+    await market_feed.refresh_realtime_spot_quotes()
+    broker.refresh_all_open_positions()
+    acc = await broker.get_account_summary(user["telegram_id"])
+    strat = STRATEGIES.get(user["selected_strategy"], STRATEGIES["SMC_ICT"])["name"]
+    role_str = "🛡 Railway Admin" if user["is_admin"] else "👤 Tasdiqlangan Treyder"
+    sec_str = "🔐 AES-Fernet + HMAC-SHA256 Faol"
+
+    kb_rows = [
+        [
+            InlineKeyboardButton(text="🔗 MT5 / Exness Ulash", callback_data="menu_connect_mt5"),
+            InlineKeyboardButton(text="🎯 Strategiya", callback_data="menu_strategy"),
+        ]
+    ]
+    wb = _webapp_button_for_user(user, "📱 Profilni Mini App'da boshqarish")
+    if wb:
+        kb_rows.append([wb])
+
+    await target_msg.answer(
+        f"👤 <b>FOYDALANUVCHI PROFILI</b>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🆔 <b>Telegram ID:</b> <code>{user['telegram_id']}</code>\n"
+        f"🎖 <b>Maqom:</b> {role_str}\n"
+        f"🛡 <b>Xavfsizlik:</b> {sec_str}\n"
+        f"🎯 <b>Strategiya:</b> <code>{strat}</code> ({user['default_timeframe']})\n"
+        f"⚖ <b>Bitim Riski:</b> <code>{user['risk_percent']}%</code> (Kunlik limit: <code>{user['max_daily_risk_percent']}%</code>)\n\n"
+        f"💼 <b>SAVDO HISOBI ({acc['mode_label']})</b>\n"
+        f"• Balans: <b>${acc['balance']:,.2f}</b> | Equity: <b>${acc['equity']:,.2f}</b>\n"
+        f"• Jonli PnL: <b>{acc['floating_pnl']:+.2f} USD</b> | Bugun: <b>{acc['daily_pnl']:+.2f} USD</b>\n"
+        f"• Win Rate: <b>{acc['win_rate']}%</b> | Profit Factor: <b>{acc['profit_factor']}</b>\n"
+        f"• Drawdown: <b>{acc['drawdown_pct']}%</b> | Yopilgan: <b>{acc['total_closed']} ta</b>",
+        parse_mode=ParseMode.HTML,
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=kb_rows),
+    )
+
+
+@router.message(Command("admin"))
+async def cmd_admin(message: Message) -> None:
+    user = _bind_user_from_tg(message.from_user)
+    if not user["is_admin"]:
+        await message.answer("⛔ Bu bo'lim faqat Railway <code>ADMIN_CHAT_ID</code> egasi uchun ruxsat etilgan.", parse_mode=ParseMode.HTML)
+        return
+    await _send_admin_summary(message)
+
+
+async def _send_admin_summary(target_msg: Message) -> None:
+    users = db.list_all_users_for_admin()
+    audits = db.list_audit_logs(limit=6)
+    u_lines = [
+        f"• <code>{u['telegram_id']}</code> (@{u['username'] or '-'}) — {u['broker_mode']} | PnL: ${u['stats']['realized_pnl']:+.2f}"
+        for u in users[:10]
+    ]
+    a_lines = [f"• [{a['created_at'][11:19]}] UID <code>{a['user_id']}</code>: {a['action']}" for a in audits]
+    await target_msg.answer(
+        f"🛡 <b>QARA AI TRADER — ADMIN PANEL</b>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"👥 Jami ro'yxatdan o'tgan foydalanuvchilar: <b>{len(users)} ta</b>\n\n"
+        f"<b>Foydalanuvchilar:</b>\n" + ("\n".join(u_lines) or "Yo'q") + "\n\n"
+        f"<b>Oxirgi xavfsizlik auditi:</b>\n" + ("\n".join(a_lines) or "Yo'q"),
+        parse_mode=ParseMode.HTML,
+    )
+
+
+@router.callback_query(F.data == "menu_admin")
+async def cb_menu_admin(cb: CallbackQuery) -> None:
+    user = _bind_user_from_tg(cb.from_user)
+    if not user["is_admin"]:
+        await cb.answer("Faqat Admin uchun!", show_alert=True)
+        return
+    await cb.answer()
+    await _send_admin_summary(cb.message)
+
+
+def _build_live_prices_text() -> tuple[str, InlineKeyboardMarkup]:
     tz_uz = timezone(timedelta(hours=5))
     now_uz = datetime.now(tz_uz).strftime("%H:%M:%S")
     lines = [
         f"📡 <b>JONLI SPOT KOTIROVKALAR</b> (<code>{now_uz}</code>)",
-        "━━━━━━━━━━━━━━━━━━━━",
+        "━━━━━━━━━━━━━━━━━━━━━━",
     ]
     for q in market_feed.get_all_quotes():
         chg = q["change_pct"]
         arrow = "🟢" if chg >= 0 else "🔴"
         lines.append(
-            f"{arrow} <b>{q['symbol']}</b>: <code>{q['bid']}</code> / <code>{q['ask']}</code> "
-            f"({chg:+.2f}%)"
+            f"{arrow} <b>{q['symbol']}</b>: <code>{q['bid']}</code> / <code>{q['ask']}</code> ({chg:+.2f}%)"
         )
-    lines.append("━━━━━━━━━━━━━━━━━━━━")
-    lines.append("<i>Manba: Real-vaqt Interbank Spot oqimi</i>")
+    lines.append("━━━━━━━━━━━━━━━━━━━━━━")
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="🔄 Narxlarni yangilash (Real-vaqt)", callback_data="refresh_prices")]
+            [InlineKeyboardButton(text="🔄 Real-vaqt yangilash", callback_data="refresh_prices")]
         ]
     )
     return "\n".join(lines), kb
@@ -166,102 +629,35 @@ def _build_live_prices_text() -> tuple[str, InlineKeyboardMarkup]:
 
 @router.message(Command("prices"))
 async def cmd_prices(message: Message) -> None:
+    _bind_user_from_tg(message.from_user)
     await market_feed.refresh_realtime_spot_quotes()
     text, kb = _build_live_prices_text()
     await message.answer(text, parse_mode=ParseMode.HTML, reply_markup=kb)
+
+
+@router.callback_query(F.data == "menu_prices")
+async def cb_menu_prices(cb: CallbackQuery) -> None:
+    _bind_user_from_tg(cb.from_user)
+    await cb.answer()
+    await market_feed.refresh_realtime_spot_quotes()
+    text, kb = _build_live_prices_text()
+    await cb.message.answer(text, parse_mode=ParseMode.HTML, reply_markup=kb)
 
 
 @router.callback_query(F.data == "refresh_prices")
 async def cb_refresh_prices(cb: CallbackQuery) -> None:
     await market_feed.refresh_realtime_spot_quotes()
     text, kb = _build_live_prices_text()
-    await cb.answer("Jonli narxlar yangilandi!")
+    await cb.answer("Yangilandi!")
     try:
         await cb.message.edit_text(text, parse_mode=ParseMode.HTML, reply_markup=kb)
     except Exception:
         pass
 
 
-@router.message(Command("start"))
-async def cmd_start(message: Message) -> None:
-    if not _resolve_admin_chat_id() and message.chat:
-        db.update_settings({"admin_chat_id": str(message.chat.id)})
-    webapp_url = os.getenv("WEBAPP_URL", "").strip()
-    buttons = []
-    if webapp_url.startswith("https://"):
-        buttons.append(
-            [
-                InlineKeyboardButton(
-                    text="🚀 MT5 AI Terminalni ochish (Mini App)",
-                    web_app=WebAppInfo(url=webapp_url),
-                )
-            ]
-        )
-    buttons.extend(
-        [
-            [
-                InlineKeyboardButton(text="📡 Jonli Spot Narxlar (Real-vaqt)", callback_data="menu_prices"),
-            ],
-            [
-                InlineKeyboardButton(text="🔍 XAUUSD AI Signal", callback_data="scan_sym:XAUUSD"),
-                InlineKeyboardButton(text="🔍 EURUSD AI Signal", callback_data="scan_sym:EURUSD"),
-            ],
-            [
-                InlineKeyboardButton(text="🔍 NAS100 AI Signal", callback_data="scan_sym:NAS100"),
-                InlineKeyboardButton(text="🔍 US30 AI Signal", callback_data="scan_sym:US30"),
-            ],
-            [
-                InlineKeyboardButton(text="📂 Ochiq bitimlar", callback_data="menu_positions"),
-                InlineKeyboardButton(text="💼 Hisob holati", callback_data="menu_account"),
-            ],
-            [
-                InlineKeyboardButton(
-                    text="🔗 Exness / MT5 Demo hisob ulash",
-                    callback_data="menu_connect_mt5",
-                )
-            ],
-        ]
-    )
-    await message.answer(
-        "🤖 <b>MT5 AI Trading Agent</b> ga xush kelibsiz!\n\n"
-        "Men <b>XAUUSD (Oltin Spot)</b>, <b>EURUSD / GBPUSD</b> va <b>US30 / NAS100</b> bozorlarini "
-        "real-vaqtda tahlil qilib, aniq Entry, Stop Loss va Take Profit signallarini yuboraman.\n\n"
-        "🔒 <b>Xavfsiz rejim:</b> Hech qanday bitim sizning ruxsatingizsiz ochilmaydi — "
-        "faqat <b>«✅ Tasdiqlash»</b> tugmasini bosganingizdagina MT5 ga yuboriladi!",
-        parse_mode=ParseMode.HTML,
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
-    )
-
-
-@router.callback_query(F.data == "menu_prices")
-async def cb_menu_prices(cb: CallbackQuery) -> None:
-    await cb.answer()
-    await cmd_prices(cb.message)
-
-
-@router.message(Command("account"))
-async def cmd_account(message: Message) -> None:
-    await market_feed.refresh_realtime_spot_quotes()
-    broker.refresh_simulator_positions()
-    acc = await broker.get_account_summary()
-    await message.answer(
-        f"💼 <b>MT5 Hisob ma'lumotlari ({acc['mode_label']})</b>\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
-        f"💵 Balans: <b>${acc['balance']:,.2f}</b>\n"
-        f"📈 Equity: <b>${acc['equity']:,.2f}</b>\n"
-        f"📊 Suzuvchi PnL: <b>{acc['floating_pnl']:+.2f} USD</b>\n"
-        f"🏆 Win Rate: <b>{acc['win_rate']}%</b> ({acc['total_closed']} ta yopilgan bitim)\n"
-        f"📂 Ochiq pozitsiyalar: <b>{acc['open_positions_count']} ta</b>",
-        parse_mode=ParseMode.HTML,
-    )
-
-
 def _format_position_card(p: dict[str, Any]) -> tuple[str, InlineKeyboardMarkup]:
-    from datetime import datetime, timedelta, timezone
-
     tz_uz = timezone(timedelta(hours=5))
     now_uz = datetime.now(tz_uz).strftime("%H:%M:%S")
-    pnl_str = f"{p['pnl']:+.2f} USD"
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -284,128 +680,120 @@ def _format_position_card(p: dict[str, Any]) -> tuple[str, InlineKeyboardMarkup]
     )
     text = (
         f"📌 <b>#{p['ticket']} {p['symbol']}</b> — <b>{p['side']}</b> ({p['lot_size']} lot)\n"
-        f"🕒 Vaqt: <code>{now_uz}</code>\n"
-        f"Kirish: <code>{p['open_price']}</code> | Joriy Spot: <code>{p['current_price']}</code>\n"
-        f"SL: <code>{p['stop_loss']}</code> | TP: <code>{p['take_profit']}</code>\n"
-        f"Jonli Natija: <b>{pnl_str}</b>"
+        f"🕒 Jonli vaqt: <code>{now_uz}</code> | Strategiya: <code>{p.get('strategy', 'SMC_ICT')}</code>\n"
+        f"🎯 Kirish: <code>{p['open_price']}</code> | Joriy Spot: <code>{p['current_price']}</code>\n"
+        f"🛑 SL: <code>{p['stop_loss']}</code> | ✅ TP: <code>{p['take_profit']}</code>\n"
+        f"💰 Jonli PnL: <b>{p['pnl']:+.2f} USD</b>"
     )
     return text, kb
 
 
 @router.message(Command("positions"))
 async def cmd_positions(message: Message) -> None:
-    await market_feed.refresh_realtime_spot_quotes()
-    broker.refresh_simulator_positions()
-    positions = db.list_positions(status="OPEN")
-    if not positions:
-        await message.answer("📭 Hozirda ochiq MT5 bitimlari yo'q.")
-        return
+    user = _bind_user_from_tg(message.from_user)
+    await _send_open_positions(message, user["telegram_id"])
 
+
+async def _send_open_positions(target_msg: Message, user_id: int) -> None:
+    await market_feed.refresh_realtime_spot_quotes()
+    broker.refresh_all_open_positions()
+    positions = db.list_positions(user_id=user_id, status="OPEN")
+    if not positions:
+        await target_msg.answer("📭 Sizda hozirda ochiq bitimlar yo'q.")
+        return
     for p in positions:
         text, kb = _format_position_card(p)
-        await message.answer(text, parse_mode=ParseMode.HTML, reply_markup=kb)
+        await target_msg.answer(text, parse_mode=ParseMode.HTML, reply_markup=kb)
 
 
-@router.callback_query(F.data.startswith("pos_refresh:"))
-async def cb_refresh_position(cb: CallbackQuery) -> None:
-    ticket = int(cb.data.split(":", 1)[1])
-    await market_feed.refresh_realtime_spot_quotes()
-    broker.refresh_simulator_positions()
-    p = db.get_position(ticket)
-    if not p or p["status"] != "OPEN":
-        await cb.answer("Bu bitim allaqachon yopilgan!", show_alert=True)
+@router.message(Command("history"))
+async def cmd_history(message: Message) -> None:
+    user = _bind_user_from_tg(message.from_user)
+    await _send_trade_history(message, user["telegram_id"])
+
+
+async def _send_trade_history(target_msg: Message, user_id: int) -> None:
+    closed = db.list_positions(user_id=user_id, status="CLOSED", limit=12)
+    stats = db.get_user_performance_stats(user_id)
+    if not closed:
+        await target_msg.answer("📜 Savdo tarixingiz hozircha bo'sh.")
         return
-    text, kb = _format_position_card(p)
-    await cb.answer(f"Joriy PnL: {p['pnl']:+.2f} USD")
-    try:
-        await cb.message.edit_text(text, parse_mode=ParseMode.HTML, reply_markup=kb)
-    except Exception:
-        pass
-
-
-@router.message(Command("scan"))
-async def cmd_scan(message: Message) -> None:
-    wait_msg = await message.answer("⏳ AI barcha bozorlarni jonli Spot narxlarda tahlil qilmoqda...")
-    await market_feed.refresh_realtime_spot_quotes()
-    settings = db.get_all_settings()
-    acc = await broker.get_account_summary()
-    best_sig: dict[str, Any] | None = None
-
-    for sym in INSTRUMENTS:
-        candles, source = await market_feed.fetch_candles(sym, settings["default_timeframe"])
-        quote = market_feed.get_quote(sym)
-        analysis = await analyze_symbol(
-            symbol=sym,
-            timeframe=settings["default_timeframe"],
-            candles=candles,
-            quote=quote,
-            balance=acc["balance"],
-            risk_percent=settings["risk_percent"],
-            data_source=source,
+    lines = [
+        f"📜 <b>SAVDO TARIXI (Oxirgi {len(closed)} ta bitim)</b>",
+        f"Win Rate: <b>{stats['win_rate']}%</b> | Jami PnL: <b>{stats['realized_pnl']:+.2f} USD</b>",
+        "━━━━━━━━━━━━━━━━━━━━━━",
+    ]
+    for p in closed:
+        ic = "✅" if p["pnl"] >= 0 else "🛑"
+        lines.append(
+            f"{ic} <b>#{p['ticket']} {p['symbol']}</b> ({p['side']} {p['lot_size']}) "
+            f"<code>{p['open_price']} → {p['close_price']}</code> | <b>{p['pnl']:+.2f}$</b> ({p.get('close_reason', '')})"
         )
-        if best_sig is None or analysis["confidence"] > best_sig["confidence"]:
-            best_sig = analysis
+    await target_msg.answer("\n".join(lines), parse_mode=ParseMode.HTML)
 
-    await wait_msg.delete()
-    if best_sig:
-        saved = db.create_signal(best_sig)
-        await message.answer(
-            format_signal_message(saved),
-            parse_mode=ParseMode.HTML,
-            reply_markup=build_signal_keyboard(saved["id"], saved["lot_size"], saved["symbol"]),
-        )
+
+@router.callback_query(F.data == "menu_positions")
+async def cb_menu_positions(cb: CallbackQuery) -> None:
+    user = _bind_user_from_tg(cb.from_user)
+    await cb.answer()
+    await _send_open_positions(cb.message, user["telegram_id"])
+
+
+@router.callback_query(F.data == "menu_history")
+async def cb_menu_history(cb: CallbackQuery) -> None:
+    user = _bind_user_from_tg(cb.from_user)
+    await cb.answer()
+    await _send_trade_history(cb.message, user["telegram_id"])
+
+
+@router.callback_query(F.data == "menu_strategy")
+async def cb_menu_strategy(cb: CallbackQuery) -> None:
+    user = _bind_user_from_tg(cb.from_user)
+    await cb.answer()
+    await _send_strategy_selector(cb.message, user)
+
+
+@router.callback_query(F.data == "menu_profile")
+async def cb_menu_profile(cb: CallbackQuery) -> None:
+    user = _bind_user_from_tg(cb.from_user)
+    await cb.answer()
+    await _send_profile_card(cb.message, user)
 
 
 @router.callback_query(F.data.startswith("scan_sym:"))
 async def cb_scan_symbol(cb: CallbackQuery) -> None:
+    user = _bind_user_from_tg(cb.from_user)
     symbol = cb.data.split(":", 1)[1].upper()
-    await cb.answer(f"{symbol} jonli Spot narxi olinmoqda...")
-    await market_feed.refresh_realtime_spot_quotes()
-    settings = db.get_all_settings()
-    acc = await broker.get_account_summary()
-    candles, source = await market_feed.fetch_candles(symbol, settings["default_timeframe"])
-    quote = market_feed.get_quote(symbol)
-    analysis = await analyze_symbol(
-        symbol=symbol,
-        timeframe=settings["default_timeframe"],
-        candles=candles,
-        quote=quote,
-        balance=acc["balance"],
-        risk_percent=settings["risk_percent"],
-        data_source=source,
-    )
-    saved = db.create_signal(analysis)
-    await cb.message.answer(
-        format_signal_message(saved),
-        parse_mode=ParseMode.HTML,
-        reply_markup=build_signal_keyboard(saved["id"], saved["lot_size"], saved["symbol"]),
-    )
+    await cb.answer(f"{symbol} tahlil qilinmoqda...")
+    await _generate_and_send_signal(cb.message, user, symbol)
 
 
 @router.callback_query(F.data.startswith("sig_refresh:"))
-async def cb_refresh_signal_live(cb: CallbackQuery) -> None:
+async def cb_refresh_signal(cb: CallbackQuery) -> None:
+    user = _bind_user_from_tg(cb.from_user)
     symbol = cb.data.split(":", 1)[1].upper()
-    await cb.answer(f"{symbol} jonli narxda yangilanmoqda...")
+    await cb.answer(f"{symbol} yangilanmoqda...")
     await market_feed.refresh_realtime_spot_quotes()
-    settings = db.get_all_settings()
-    acc = await broker.get_account_summary()
-    candles, source = await market_feed.fetch_candles(symbol, settings["default_timeframe"])
+    acc = await broker.get_account_summary(user["telegram_id"])
+    candles, source = await market_feed.fetch_candles(symbol, user["default_timeframe"])
     quote = market_feed.get_quote(symbol)
-    analysis = await analyze_symbol(
+    a = await analyze_symbol(
         symbol=symbol,
-        timeframe=settings["default_timeframe"],
+        timeframe=user["default_timeframe"],
         candles=candles,
         quote=quote,
         balance=acc["balance"],
-        risk_percent=settings["risk_percent"],
+        risk_percent=user["risk_percent"],
+        strategy=user["selected_strategy"],
+        language=user.get("language", "uz"),
         data_source=source,
     )
-    saved = db.create_signal(analysis)
+    saved = db.create_signal(user["telegram_id"], a)
     try:
         await cb.message.edit_text(
-            format_signal_message(saved),
+            format_qara_signal_message(saved),
             parse_mode=ParseMode.HTML,
-            reply_markup=build_signal_keyboard(saved["id"], saved["lot_size"], saved["symbol"]),
+            reply_markup=build_signal_keyboard(saved, user),
         )
     except Exception:
         pass
@@ -413,15 +801,16 @@ async def cb_refresh_signal_live(cb: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("sig_confirm:"))
 async def cb_confirm_signal(cb: CallbackQuery) -> None:
+    user = _bind_user_from_tg(cb.from_user)
     sig_id = int(cb.data.split(":", 1)[1])
     try:
-        res = await broker.execute_confirmed_signal(sig_id)
+        res = await broker.execute_confirmed_signal(user_id=user["telegram_id"], signal_id=sig_id)
         pos = res["position"]
-        await cb.answer("✅ MT5 bitim muvaffaqiyatli ochildi!", show_alert=True)
+        await cb.answer("✅ Bitim muvaffaqiyatli ochildi!", show_alert=True)
         await cb.message.edit_text(
             cb.message.html_text
             + f"\n\n✅ <b>TASDIQLANDI VA OCHILDI!</b>\n"
-            f"🎫 Ticket: <code>#{pos['ticket']}</code> | Narx: <code>{pos['open_price']}</code> | Lot: <code>{pos['lot_size']}</code>",
+            f"🎫 Ticket: <code>#{pos['ticket']}</code> | Kirish: <code>{pos['open_price']}</code> | Lot: <code>{pos['lot_size']}</code>",
             parse_mode=ParseMode.HTML,
         )
     except Exception as exc:
@@ -430,29 +819,48 @@ async def cb_confirm_signal(cb: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("sig_reject:"))
 async def cb_reject_signal(cb: CallbackQuery) -> None:
+    user = _bind_user_from_tg(cb.from_user)
     sig_id = int(cb.data.split(":", 1)[1])
-    sig = db.get_signal(sig_id)
+    sig = db.get_signal(sig_id, user_id=user["telegram_id"])
     if not sig or sig["status"] != "PENDING":
         await cb.answer("Bu signal allaqachon ko'rib chiqilgan.", show_alert=True)
         return
-    db.mark_signal_status(sig_id, "REJECTED")
-    await cb.answer("Signal bekor qilindi.")
+    db.mark_signal_status(sig_id, user["telegram_id"], "REJECTED")
+    await cb.answer("Signal rad etildi.")
     await cb.message.edit_text(
-        cb.message.html_text + "\n\n❌ <b>FOYDALANUVCHI TOMONIDAN RAD ETILDI</b>",
+        cb.message.html_text + "\n\n❌ <b>RAD ETILDI</b>",
         parse_mode=ParseMode.HTML,
     )
 
 
+@router.callback_query(F.data.startswith("pos_refresh:"))
+async def cb_refresh_position(cb: CallbackQuery) -> None:
+    user = _bind_user_from_tg(cb.from_user)
+    ticket = int(cb.data.split(":", 1)[1])
+    await market_feed.refresh_realtime_spot_quotes()
+    broker.refresh_all_open_positions()
+    p = db.get_position(ticket, user_id=user["telegram_id"])
+    if not p or p["status"] != "OPEN":
+        await cb.answer("Bitim allaqachon yopilgan!", show_alert=True)
+        return
+    text, kb = _format_position_card(p)
+    await cb.answer(f"Jonli PnL: {p['pnl']:+.2f} USD")
+    try:
+        await cb.message.edit_text(text, parse_mode=ParseMode.HTML, reply_markup=kb)
+    except Exception:
+        pass
+
+
 @router.callback_query(F.data.startswith("pos_close:"))
 async def cb_close_position(cb: CallbackQuery) -> None:
+    user = _bind_user_from_tg(cb.from_user)
     ticket = int(cb.data.split(":", 1)[1])
     try:
-        closed = await broker.close_position(ticket, reason="TELEGRAM_MANUAL")
+        closed = await broker.close_position(user["telegram_id"], ticket, reason="TELEGRAM_MANUAL")
         await cb.answer("Bitim yopildi!", show_alert=True)
         await cb.message.edit_text(
             f"🔒 <b>Bitim #{ticket} ({closed['symbol']}) yopildi!</b>\n"
-            f"Yopilish narxi: <code>{closed['close_price']}</code>\n"
-            f"Yakuniy PnL: <b>{closed['pnl']:+.2f} USD</b>",
+            f"Yopilish narxi: <code>{closed['close_price']}</code> | PnL: <b>{closed['pnl']:+.2f} USD</b>",
             parse_mode=ParseMode.HTML,
         )
     except Exception as exc:
@@ -461,136 +869,153 @@ async def cb_close_position(cb: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("pos_be:"))
 async def cb_breakeven_position(cb: CallbackQuery) -> None:
+    user = _bind_user_from_tg(cb.from_user)
     ticket = int(cb.data.split(":", 1)[1])
     try:
-        updated = await broker.move_to_breakeven(ticket)
+        updated = await broker.move_to_breakeven(user["telegram_id"], ticket)
         await cb.answer("Stop Loss kirish narxiga (Breakeven) ko'chirildi!", show_alert=True)
         await cb.message.reply(
-            f"🛡 Bitim <b>#{ticket} ({updated['symbol']})</b> Stop Loss narxi "
-            f"<code>{updated['stop_loss']}</code> (Bez-ubitok) ga ko'chirildi.",
+            f"🛡 Bitim <b>#{ticket} ({updated['symbol']})</b> SL=<code>{updated['stop_loss']}</code> (Breakeven) ga o'tkazildi.",
             parse_mode=ParseMode.HTML,
         )
     except Exception as exc:
         await cb.answer(f"Xatolik: {exc}", show_alert=True)
 
 
-@router.callback_query(F.data == "menu_account")
-async def cb_menu_account(cb: CallbackQuery) -> None:
-    await cb.answer()
-    await cmd_account(cb.message)
-
-
-@router.callback_query(F.data == "menu_positions")
-async def cb_menu_positions(cb: CallbackQuery) -> None:
-    await cb.answer()
-    await cmd_positions(cb.message)
-
-
 @router.callback_query(F.data == "menu_connect_mt5")
 async def cb_menu_connect_mt5(cb: CallbackQuery) -> None:
+    user = _bind_user_from_tg(cb.from_user)
     await cb.answer()
-    saved_login = db.get_setting("mt5_login", "")
-    saved_srv = db.get_setting("mt5_server", "")
     status_line = (
-        f"✅ Hozir ulangan hisob: <code>{saved_login}</code> ({saved_srv})\n\n"
-        if saved_login
-        else "ℹ️ Hozir <b>Ichki Demo Simulyator ($10,000)</b> ishlamoqda.\n\n"
+        f"✅ Ulangan hisob: <code>{user['mt5_login']}</code> ({user['mt5_server']})\n\n"
+        if user.get("mt5_login")
+        else "ℹ️ Hozir shaxsiy <b>Demo Simulyator ($10,000)</b> rejimidasiz.\n\n"
     )
+    rows = []
+    wb = _webapp_button_for_user(user, "🔐 Mini App ichida xavfsiz ulash")
+    if wb:
+        rows.append([wb])
     await cb.message.answer(
-        f"🔗 <b>Exness / MT5 Demo yoki Real hisobni ulash</b>\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"🔗 <b>MT5 / Exness Savdo Hisobini Ulash</b>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
         f"{status_line}"
-        f"Telefoningizdagi <b>Exness MT5 Demo</b> hisobingizni kompyutersiz ulash uchun:\n"
-        f"1️⃣ <a href='https://app.metaapi.cloud/'>app.metaapi.cloud</a> saytidan bepul API Token oling va <code>/token TOKENINGIZ</code> deb yuboring.\n"
-        f"2️⃣ So'ng Exness MT5 ma'lumotlaringizni quyidagicha yuboring:\n\n"
-        f"<code>/connect LOGIN PAROL SERVER SUFFIX</code>\n\n"
-        f"📌 <b>Exness Demo misoli</b> (Exness'da simvollar oxirida <code>m</code> harfi bo'lsa oxiriga <code>m</code> yozing):\n"
-        f"<code>/connect 18549201 MyPass123 Exness-MT5Trial8 m</code>\n\n"
-        f"🔒 <i>Xavfsizlik uchun parol yozilgan xabaringizni bot darhol chatdan o'chirib tashlaydi!</i>\n"
-        f"🔄 Qayta ichki simulyatorga o'tish uchun: <code>/simulator</code>",
+        f"1️⃣ <a href='https://app.metaapi.cloud/'>app.metaapi.cloud</a> saytidan bepul token olib: <code>/token TOKEN</code> yuboring.\n"
+        f"2️⃣ So'ng MT5 ma'lumotlaringizni yuboring:\n"
+        f"<code>/connect LOGIN PAROL Exness-MT5Trial8 m</code>\n\n"
+        f"🔐 <b>Xavfsizlik:</b> Xabaringiz darhol o'chiriladi, token AES-Fernet bilan shifrlanadi, MT5 parolingiz esa bazada umuman saqlanmaydi!\n"
+        f"🔄 Qayta simulyatorga o'tish: <code>/simulator</code>",
         parse_mode=ParseMode.HTML,
         disable_web_page_preview=True,
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows) if rows else None,
     )
 
 
 @router.message(Command("token"))
-async def cmd_set_metaapi_token(message: Message) -> None:
+async def cmd_set_token(message: Message) -> None:
+    user = _bind_user_from_tg(message.from_user)
     parts = (message.text or "").split(maxsplit=1)
     if len(parts) < 2 or not parts[1].strip():
-        await message.answer("Foydalanish: <code>/token METAAPI_TOKENINGIZ</code>", parse_mode=ParseMode.HTML)
+        await message.answer("Format: <code>/token METAAPI_TOKEN</code>", parse_mode=ParseMode.HTML)
         return
-    token = parts[1].strip()
     try:
         await message.delete()
     except Exception:
         pass
-    db.update_settings({"metaapi_token": token})
+    db.update_user_settings(user["telegram_id"], {"metaapi_token": parts[1].strip()})
     await message.answer(
-        "✅ <b>MetaApi Token xavfsiz saqlandi!</b>\n"
-        "Endi Exness Demo hisobingizni ulash uchun yuboring:\n"
-        "<code>/connect LOGIN PAROL Exness-MT5Trial8 m</code>",
+        "🔐 <b>MetaApi Token AES-Fernet bilan shifrlanib saqlandi!</b>\n"
+        "Endi MT5 hisobingizni ulang:\n<code>/connect LOGIN PAROL Exness-MT5Trial8 m</code>",
         parse_mode=ParseMode.HTML,
     )
 
 
 @router.message(Command("connect"))
-async def cmd_connect_mt5(message: Message) -> None:
+async def cmd_connect(message: Message) -> None:
+    user = _bind_user_from_tg(message.from_user)
     parts = (message.text or "").split()
     if len(parts) < 4:
         await message.answer(
-            "⚠️ Format: <code>/connect LOGIN PAROL SERVER [SUFFIX]</code>\n"
-            "Misol (Exness Demo): <code>/connect 18549201 Parol123 Exness-MT5Trial8 m</code>",
+            "Format: <code>/connect LOGIN PAROL SERVER [SUFFIX]</code>\n"
+            "Misol: <code>/connect 18549201 Parol123 Exness-MT5Trial8 m</code>",
             parse_mode=ParseMode.HTML,
         )
         return
-
     login, password, server = parts[1], parts[2], parts[3]
-    suffix = parts[4] if len(parts) >= 5 else ""
-
-    # Parol chat tarixida qolmasligi uchun foydalanuvchi xabarini darhol o'chiramiz
+    suffix = parts[4] if len(parts) >= 5 else "m"
     try:
         await message.delete()
     except Exception:
         pass
 
-    wait_msg = await message.answer(f"⏳ <b>{server}</b> ({login}) hisobiga ulanilmoqda...", parse_mode=ParseMode.HTML)
+    wait = await message.answer(f"🔐 <b>{server}</b> ({login}) hisobiga xavfsiz TLS ulanish o'rnatilmoqda...", parse_mode=ParseMode.HTML)
     try:
         res = await broker.provision_mt5_account_via_metaapi(
+            user_id=user["telegram_id"],
             login=login,
             password=password,
             server=server,
-            account_name=f"MT5 {login}",
             symbol_suffix=suffix,
         )
-        await wait_msg.edit_text(
-            f"✅ <b>Exness / MT5 hisob muvaffaqiyatli ulandi!</b>\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"👤 Login: <code>{res['login']}</code>\n"
-            f"🖥 Server: <code>{res['server']}</code>\n"
-            f"🔤 Simvol suffiksi: <code>{res['symbol_suffix'] or 'yo`q (standart)'}</code>\n\n"
-            f"🎯 Endi <b>«✅ Tasdiqlash»</b> tugmasini bosgan har bir signalingiz to'g'ridan-to'g'ri "
-            f"telefoningizdagi <b>MetaTrader 5</b> ilovasida ochiladi!",
+        await wait.edit_text(
+            f"✅ <b>MT5 Hisob Profilingizga Ulandi!</b>\n"
+            f"👤 Login: <code>{res['login']}</code> | Server: <code>{res['server']}</code>\n"
+            f"🎯 Endi tasdiqlagan barcha signallaringiz ulangan MT5 hisobingizda ochiladi!",
             parse_mode=ParseMode.HTML,
         )
     except Exception as exc:
-        await wait_msg.edit_text(f"❌ <b>Ulashda xatolik:</b> {exc}", parse_mode=ParseMode.HTML)
+        await wait.edit_text(f"❌ <b>Xatolik:</b> {exc}", parse_mode=ParseMode.HTML)
 
 
 @router.message(Command("simulator"))
-async def cmd_switch_simulator(message: Message) -> None:
-    db.update_settings({"broker_mode": "simulator"})
-    await message.answer("🔄 Tizim <b>Ichki Demo Simulyator ($10,000)</b> rejimiga o'tkazildi.", parse_mode=ParseMode.HTML)
+async def cmd_simulator(message: Message) -> None:
+    user = _bind_user_from_tg(message.from_user)
+    db.update_user_settings(user["telegram_id"], {"broker_mode": "simulator"})
+    await message.answer("🔄 Profilingiz shaxsiy <b>Demo Simulyator ($10,000)</b> rejimiga o'tkazildi.", parse_mode=ParseMode.HTML)
 
 
+# Reply Keyboard tugmalarini ushlash
 @router.message(F.text)
-async def handle_free_question(message: Message) -> None:
-    acc = await broker.get_account_summary()
-    reply = await answer_trader_question(
-        question=message.text,
+async def handle_keyboard_or_chat(message: Message) -> None:
+    user = _bind_user_from_tg(message.from_user)
+    txt = (message.text or "").strip()
+
+    if txt == "⚡ Signal XAUUSD":
+        await _generate_and_send_signal(message, user, "XAUUSD")
+        return
+    if txt == "⚡ Signal BTCUSD":
+        await _generate_and_send_signal(message, user, "BTCUSD")
+        return
+    if txt == "📡 Jonli Narxlar":
+        await cmd_prices(message)
+        return
+    if txt == "📂 Ochiq Bitimlar":
+        await _send_open_positions(message, user["telegram_id"])
+        return
+    if txt == "📜 Savdo Tarixi":
+        await _send_trade_history(message, user["telegram_id"])
+        return
+    if txt == "🎯 Strategiyalar":
+        await _send_strategy_selector(message, user)
+        return
+    if txt == "👤 Profil & MT5 Ulash":
+        await _send_profile_card(message, user)
+        return
+    if txt == "📓 Jurnal":
+        await cmd_journal(message)
+        return
+    if txt == "🎓 Ta'lim (/learn)":
+        await cmd_learn(message)
+        return
+
+    await market_feed.refresh_realtime_spot_quotes()
+    acc = await broker.get_account_summary(user["telegram_id"])
+    reply = await answer_qara_ai_chat(
+        question=txt,
         quotes=market_feed.get_all_quotes(),
-        open_positions=db.list_positions("OPEN"),
-        pending_signals=db.list_signals("PENDING"),
+        open_positions=db.list_positions(user["telegram_id"], "OPEN"),
+        pending_signals=db.list_signals(user["telegram_id"], "PENDING"),
         account=acc,
+        language=user.get("language", "uz"),
     )
     await message.answer(reply, parse_mode=ParseMode.MARKDOWN)
 

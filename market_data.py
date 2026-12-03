@@ -1,11 +1,13 @@
 """
-MT5 AI Trading Agent — Jonli Spot Bozor Ma'lumotlari (Real-Time Spot Tick + OHLCV).
-1) Spot Bid/Ask kotirovkalari har 2.5 soniyada interbank/broker oqimidan yangilanadi:
-   - XAUUSD, EURUSD, GBPUSD: Swissquote Live Forex/Bullion BBO feed (haqiqiy MT5/Exness Spot narxi —
-     COMEX GC=F fyuchersining +$33 premium xatosini butunlay yo'qotadi!)
-   - US30 (^DJI), NAS100 (^NDX): Real-vaqt Spot Indeks kotirovkalari
-2) OHLCV shamchalar tarixi olinganda oxirgi shamcha va barcha ko'rsatkichlar joriy Spot narxga
-   avtomatik sinxronlashtiriladi (basis-adjusted spot candles).
+QARA AI TRADER — Jonli Spot Bozor Ma'lumotlari (Forex, Commodities, Crypto, Indices).
+Qo'llab-quvvatlanadigan instrumentlar:
+- XAUUSD (Oltin / Gold Spot) — Swissquote Live Interbank Spot BBO
+- EURUSD (Euro / US Dollar)  — Swissquote Live Interbank Spot BBO
+- GBPUSD (Pound / US Dollar) — Swissquote Live Interbank Spot BBO
+- BTCUSD (Bitcoin / USD)     — Coinbase Real-Time Spot + Yahoo OHLCV
+- ETHUSD (Ethereum / USD)    — Coinbase Real-Time Spot + Yahoo OHLCV
+- US30   (Dow Jones 30 Spot) — Real-Time Spot Index (^DJI)
+- NAS100 (Nasdaq 100 Spot)   — Real-Time Spot Index (^NDX)
 """
 
 from __future__ import annotations
@@ -20,14 +22,15 @@ import httpx
 INSTRUMENTS: dict[str, dict[str, Any]] = {
     "XAUUSD": {
         "symbol": "XAUUSD",
-        "name": "Oltin / Gold Spot",
-        "category": "Metall",
+        "name": "Gold Spot / USD",
+        "category": "Commodities",
         "yahoo_ticker": "GC=F",
         "swissquote_pair": "XAU/USD",
+        "coinbase_pair": None,
         "digits": 2,
         "pip_size": 0.10,
-        "contract_size": 100.0,  # 1 lot = 100 oz ($1 harakat = $100)
-        "base_price": 3742.50,
+        "contract_size": 100.0,
+        "base_price": 3740.00,
         "volatility": 0.0020,
         "spread": 0.25,
     },
@@ -37,59 +40,93 @@ INSTRUMENTS: dict[str, dict[str, Any]] = {
         "category": "Forex",
         "yahoo_ticker": "EURUSD=X",
         "swissquote_pair": "EUR/USD",
+        "coinbase_pair": None,
         "digits": 5,
         "pip_size": 0.0001,
         "contract_size": 100000.0,
-        "base_price": 1.08120,
+        "base_price": 1.08130,
         "volatility": 0.0008,
         "spread": 0.00012,
     },
     "GBPUSD": {
         "symbol": "GBPUSD",
-        "name": "Pound / US Dollar",
+        "name": "British Pound / USD",
         "category": "Forex",
         "yahoo_ticker": "GBPUSD=X",
         "swissquote_pair": "GBP/USD",
+        "coinbase_pair": None,
         "digits": 5,
         "pip_size": 0.0001,
         "contract_size": 100000.0,
-        "base_price": 1.29675,
+        "base_price": 1.29690,
         "volatility": 0.0009,
         "spread": 0.00015,
     },
+    "BTCUSD": {
+        "symbol": "BTCUSD",
+        "name": "Bitcoin / US Dollar",
+        "category": "Crypto",
+        "yahoo_ticker": "BTC-USD",
+        "swissquote_pair": None,
+        "coinbase_pair": "BTC-USD",
+        "digits": 2,
+        "pip_size": 1.0,
+        "contract_size": 1.0,  # 1 lot = 1 BTC on MT5/Exness
+        "base_price": 51850.00,
+        "volatility": 0.0032,
+        "spread": 12.00,
+    },
+    "ETHUSD": {
+        "symbol": "ETHUSD",
+        "name": "Ethereum / US Dollar",
+        "category": "Crypto",
+        "yahoo_ticker": "ETH-USD",
+        "swissquote_pair": None,
+        "coinbase_pair": "ETH-USD",
+        "digits": 2,
+        "pip_size": 0.10,
+        "contract_size": 1.0,
+        "base_price": 1576.50,
+        "volatility": 0.0035,
+        "spread": 1.20,
+    },
     "US30": {
         "symbol": "US30",
-        "name": "Dow Jones 30 Spot",
-        "category": "Indeks",
-        "yahoo_ticker": "%5EDJI",  # ^DJI Spot Index (YM=F emas!)
+        "name": "Dow Jones 30 Index",
+        "category": "Indices",
+        "yahoo_ticker": "%5EDJI",
         "swissquote_pair": None,
+        "coinbase_pair": None,
         "digits": 1,
         "pip_size": 1.0,
         "contract_size": 1.0,
-        "base_price": 51115.0,
+        "base_price": 51060.0,
         "volatility": 0.0018,
         "spread": 2.2,
     },
     "NAS100": {
         "symbol": "NAS100",
-        "name": "Nasdaq 100 Spot",
-        "category": "Indeks",
-        "yahoo_ticker": "%5ENDX",  # ^NDX Spot Index (NQ=F emas!)
+        "name": "Nasdaq 100 Tech",
+        "category": "Indices",
+        "yahoo_ticker": "%5ENDX",
         "swissquote_pair": None,
+        "coinbase_pair": None,
         "digits": 1,
         "pip_size": 1.0,
         "contract_size": 1.0,
-        "base_price": 27645.0,
+        "base_price": 27585.0,
         "volatility": 0.0022,
         "spread": 1.6,
     },
 }
 
 TIMEFRAME_MAP = {
+    "M1": {"yf_interval": "1m", "yf_range": "1d", "seconds": 60},
     "M5": {"yf_interval": "5m", "yf_range": "5d", "seconds": 300},
     "M15": {"yf_interval": "15m", "yf_range": "5d", "seconds": 900},
     "H1": {"yf_interval": "60m", "yf_range": "1mo", "seconds": 3600},
     "H4": {"yf_interval": "60m", "yf_range": "1mo", "seconds": 14400},
+    "D1": {"yf_interval": "1d", "yf_range": "6mo", "seconds": 86400},
 }
 
 
@@ -98,7 +135,7 @@ class MarketDataFeed:
         self._candles_cache: dict[str, tuple[float, list[dict[str, Any]], str]] = {}
         self._sim_series: dict[str, list[dict[str, Any]]] = {}
         self._live_ticks: dict[str, dict[str, Any]] = {}
-        self._rng = random.Random(4242)
+        self._rng = random.Random(2026)
         self._init_simulated_series()
 
     def _init_simulated_series(self) -> None:
@@ -110,9 +147,9 @@ class MarketDataFeed:
             vol = meta["volatility"]
             candles: list[dict[str, Any]] = []
             wave_phase = self._rng.uniform(0, math.pi * 2)
-            for i in range(140):
-                ts = now - (140 - i) * step
-                trend_bias = math.sin(wave_phase + i * 0.09) * vol * 0.55
+            for i in range(160):
+                ts = now - (160 - i) * step
+                trend_bias = math.sin(wave_phase + i * 0.08) * vol * 0.55
                 shock = self._rng.gauss(trend_bias, vol)
                 open_p = price
                 close_p = max(open_p * 0.5, open_p * (1.0 + shock))
@@ -127,7 +164,7 @@ class MarketDataFeed:
                         "high": round(high_p, digits),
                         "low": round(low_p, digits),
                         "close": round(close_p, digits),
-                        "volume": int(abs(shock / vol) * 850 + self._rng.randint(220, 900)),
+                        "volume": int(abs(shock / vol) * 950 + self._rng.randint(250, 950)),
                     }
                 )
                 price = close_p
@@ -164,17 +201,12 @@ class MarketDataFeed:
         }
 
     async def refresh_realtime_spot_quotes(self) -> dict[str, dict[str, Any]]:
-        """
-        Har 2.5 soniyada HAQIQIY real-vaqt MT5 Spot Bid/Ask kotirovkalarini tortib keladi:
-        - Swissquote Live BBO (XAU/USD, EUR/USD, GBP/USD) -> Exness/MT5 Spot bilan bir xil!
-        - Yahoo Spot Index (^DJI, ^NDX) -> US30 va NAS100 real-vaqt narxi!
-        """
         now = int(time.time())
         async with httpx.AsyncClient(
             timeout=3.5,
-            headers={"User-Agent": "Mozilla/5.0 (compatible; MT5AIAgent/2.0)"},
+            headers={"User-Agent": "Mozilla/5.0 (compatible; QaraAITrader/3.0)"},
         ) as client:
-            # 1. XAUUSD, EURUSD, GBPUSD — Swissquote Live Interbank Spot BBO
+            # 1. Swissquote Interbank Spot (XAUUSD, EURUSD, GBPUSD)
             for sym, meta in INSTRUMENTS.items():
                 sq_pair = meta.get("swissquote_pair")
                 if not sq_pair:
@@ -186,7 +218,6 @@ class MarketDataFeed:
                     if r.status_code == 200:
                         arr = r.json()
                         prices = (arr[0].get("spreadProfilePrices") or []) if arr else []
-                        # Eng tor spreadli institucional profilni olamiz (prime / elite / standard)
                         best = prices[-1] if prices else None
                         if best and "bid" in best and "ask" in best:
                             digits = meta["digits"]
@@ -194,8 +225,6 @@ class MarketDataFeed:
                             ask = round(float(best["ask"]), digits)
                             mid = round((bid + ask) / 2.0, digits)
                             prev = self._live_ticks.get(sym, {})
-                            high_24 = max(float(prev.get("high_24h", mid)), mid)
-                            low_24 = min(float(prev.get("low_24h", mid)), mid)
                             self._live_ticks[sym] = {
                                 "symbol": sym,
                                 "name": meta["name"],
@@ -206,17 +235,50 @@ class MarketDataFeed:
                                 "mid": mid,
                                 "spread": round(ask - bid, digits),
                                 "change_pct": prev.get("change_pct", 0.0),
-                                "high_24h": round(high_24, digits),
-                                "low_24h": round(low_24, digits),
+                                "high_24h": round(max(float(prev.get("high_24h", mid)), mid), digits),
+                                "low_24h": round(min(float(prev.get("low_24h", mid)), mid), digits),
                                 "source": "live_spot",
                                 "updated_at": now,
                             }
-                            # Keshdagi oxirgi shamchani ham joriy jonli spot narxiga yangilab qo'yamiz
                             self._sync_cached_last_candle(sym, mid)
                 except Exception:
                     pass
 
-            # 2. US30 (^DJI) va NAS100 (^NDX) — Real-vaqt Spot Indeks
+            # 2. Coinbase Real-Time Crypto Spot (BTCUSD, ETHUSD)
+            for sym, meta in INSTRUMENTS.items():
+                cb_pair = meta.get("coinbase_pair")
+                if not cb_pair:
+                    continue
+                try:
+                    r = await client.get(f"https://api.coinbase.com/v2/prices/{cb_pair}/spot")
+                    if r.status_code == 200:
+                        amt = float(r.json()["data"]["amount"])
+                        digits = meta["digits"]
+                        spread = meta["spread"]
+                        mid = round(amt, digits)
+                        bid = round(mid - spread / 2.0, digits)
+                        ask = round(mid + spread / 2.0, digits)
+                        prev = self._live_ticks.get(sym, {})
+                        self._live_ticks[sym] = {
+                            "symbol": sym,
+                            "name": meta["name"],
+                            "category": meta["category"],
+                            "digits": digits,
+                            "bid": bid,
+                            "ask": ask,
+                            "mid": mid,
+                            "spread": spread,
+                            "change_pct": prev.get("change_pct", 0.0),
+                            "high_24h": round(max(float(prev.get("high_24h", mid)), mid), digits),
+                            "low_24h": round(min(float(prev.get("low_24h", mid)), mid), digits),
+                            "source": "live_spot",
+                            "updated_at": now,
+                        }
+                        self._sync_cached_last_candle(sym, mid)
+                except Exception:
+                    pass
+
+            # 3. Real-Time Spot Indices (US30, NAS100)
             for sym in ("US30", "NAS100"):
                 meta = INSTRUMENTS[sym]
                 try:
@@ -257,7 +319,7 @@ class MarketDataFeed:
 
     def _sync_cached_last_candle(self, symbol: str, spot_mid: float) -> None:
         digits = INSTRUMENTS[symbol]["digits"]
-        for key, (ts, candles, src) in list(self._candles_cache.items()):
+        for key, (_, candles, _) in list(self._candles_cache.items()):
             if key.startswith(f"{symbol}:") and candles:
                 last = candles[-1]
                 last["close"] = round(spot_mid, digits)
@@ -265,13 +327,12 @@ class MarketDataFeed:
                 last["low"] = round(min(last["low"], spot_mid), digits)
 
     async def fetch_candles(
-        self, symbol: str, timeframe: str = "M15", limit: int = 100
+        self, symbol: str, timeframe: str = "M15", limit: int = 120
     ) -> tuple[list[dict[str, Any]], str]:
         symbol = symbol.upper()
         if symbol not in INSTRUMENTS:
             raise ValueError(f"Noma'lum instrument: {symbol}")
 
-        # Avval joriy Spot narx yangilanganiga ishonch hosil qilamiz
         cur_tick = self._live_ticks.get(symbol)
         if not cur_tick or cur_tick.get("source") != "live_spot" or (time.time() - cur_tick.get("updated_at", 0) > 5):
             await self.refresh_realtime_spot_quotes()
@@ -295,7 +356,7 @@ class MarketDataFeed:
         try:
             async with httpx.AsyncClient(
                 timeout=4.5,
-                headers={"User-Agent": "Mozilla/5.0 (compatible; MT5AIAgent/2.0)"},
+                headers={"User-Agent": "Mozilla/5.0 (compatible; QaraAITrader/3.0)"},
             ) as client:
                 resp = await client.get(url)
                 if resp.status_code == 200:
@@ -349,8 +410,6 @@ class MarketDataFeed:
                                 if len(agg) >= 30:
                                     parsed = agg
 
-                            # MUHIM: Agar GC=F (fyuchers) va XAU/USD (haqiqiy Spot) orasida premiya farqi bo'lsa
-                            # barcha shamchalarni aynan MT5/Exness Spot narxiga tekislaymiz!
                             live_spot_mid = (
                                 cur_tick["mid"]
                                 if (cur_tick and cur_tick.get("source") == "live_spot")
@@ -376,7 +435,6 @@ class MarketDataFeed:
                                 adjusted[-1]["high"] = round(max(adjusted[-1]["high"], live_spot_mid), digits)
                                 adjusted[-1]["low"] = round(min(adjusted[-1]["low"], live_spot_mid), digits)
 
-                            # 24 soatlik % o'zgarishni Spot shamchadan yangilaymiz
                             if symbol in self._live_ticks and len(adjusted) > 24:
                                 p24 = adjusted[-24]["close"]
                                 cur_c = adjusted[-1]["close"]
@@ -391,9 +449,7 @@ class MarketDataFeed:
                                 )
 
                             self._candles_cache[cache_key] = (now, adjusted, "live_spot")
-                            self._sim_series[symbol] = adjusted[-140:]
-                            if not live_spot_mid:
-                                self._update_tick_from_candles(symbol, adjusted, source="live_market")
+                            self._sim_series[symbol] = adjusted[-160:]
                             return adjusted[-limit:], "live_spot"
         except Exception:
             pass
@@ -434,12 +490,12 @@ def calculate_recommended_lot(
     sl_distance = abs(entry_price - stop_loss)
     if sl_distance <= 0:
         return 0.01
-    risk_usd = balance * (max(0.1, min(risk_percent, 10.0)) / 100.0)
+    risk_usd = balance * (max(0.1, min(risk_percent, 5.0)) / 100.0)
     loss_per_one_lot = sl_distance * meta["contract_size"]
     if loss_per_one_lot <= 0:
         return 0.01
     raw_lot = risk_usd / loss_per_one_lot
-    return round(max(0.01, min(raw_lot, 20.0)), 2)
+    return round(max(0.01, min(raw_lot, 25.0)), 2)
 
 
 market_feed = MarketDataFeed()

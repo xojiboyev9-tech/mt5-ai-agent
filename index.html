@@ -3,37 +3,37 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>MT5 AI Agent — Mobil Savdo va Signal Terminali</title>
-  <meta name="description" content="MetaTrader 5 uchun tasdiqlash asosida ishlovchi AI Trading Agent (XAUUSD, EURUSD, GBPUSD, US30, NAS100)." />
+  <title>QARA AI TRADER — Institutional Exchange & MT5 Mini App</title>
+  <meta name="description" content="QARA AI TRADER — SMC, ICT, Price Action va MT5 ulangan professional savdo hamda tahlil terminali." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {
-      --bg-base: #07080d;
-      --bg-elevated: rgba(18, 21, 30, 0.72);
-      --bg-glass: rgba(24, 28, 40, 0.58);
-      --bg-glass-strong: rgba(15, 18, 26, 0.86);
-      --stroke-subtle: rgba(255, 255, 255, 0.08);
-      --stroke-gold: rgba(212, 175, 106, 0.34);
+      /* Binance / Bybit Institutional Dark Palette + Liquid Glass */
+      --bg-base: #0b0e14;
+      --bg-panel: #131722;
+      --bg-card: rgba(22, 26, 37, 0.84);
+      --bg-elevated: #1e2330;
+      --bg-input: #0e1118;
 
-      --gold-primary: #d4af6a;
-      --gold-light: #f2d59b;
-      --gold-dim: rgba(212, 175, 106, 0.14);
+      --border-dim: rgba(255, 255, 255, 0.07);
+      --border-amber: rgba(240, 185, 11, 0.35);
 
-      --buy-green: #1fc77e;
-      --buy-bg: rgba(31, 199, 126, 0.14);
-      --sell-red: #f05454;
-      --sell-bg: rgba(240, 84, 84, 0.14);
+      --amber: #f0b90b;
+      --amber-light: #fcd535;
+      --amber-soft: rgba(240, 185, 11, 0.13);
 
-      --text-primary: #f5f7fb;
-      --text-secondary: #9aa3b8;
-      --text-muted: #667089;
+      --long-green: #0ecb81;
+      --long-soft: rgba(14, 203, 129, 0.14);
+      --short-red: #f6465d;
+      --short-soft: rgba(246, 70, 93, 0.14);
 
-      --radius-lg: 20px;
-      --radius-md: 14px;
-      --radius-sm: 10px;
+      --text-main: #eaecef;
+      --text-sub: #848e9c;
+      --text-dim: #5e6673;
+
       --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
       --font-mono: 'JetBrains Mono', monospace;
     }
@@ -46,1539 +46,1774 @@
     }
 
     html, body {
-      background-color: var(--bg-base);
-      color: var(--text-primary);
+      background: var(--bg-base);
+      color: var(--text-main);
       font-family: var(--font-sans);
       min-height: 100vh;
       overflow-x: hidden;
-      line-height: 1.45;
       -webkit-font-smoothing: antialiased;
     }
 
-    /* Ambient Liquid Orbs */
-    .ambient-bg {
+    .ambient-glow {
       position: fixed;
       inset: 0;
       pointer-events: none;
       z-index: 0;
-      overflow: hidden;
-    }
-    .orb {
-      position: absolute;
-      border-radius: 50%;
-      filter: blur(90px);
-      opacity: 0.28;
-    }
-    .orb-gold {
-      width: 320px;
-      height: 320px;
-      background: radial-gradient(circle, #d4af6a 0%, transparent 70%);
-      top: -90px;
-      right: -70px;
-    }
-    .orb-emerald {
-      width: 280px;
-      height: 280px;
-      background: radial-gradient(circle, #176b52 0%, transparent 72%);
-      bottom: 8%;
-      left: -90px;
+      background:
+        radial-gradient(circle at 88% -8%, rgba(240, 185, 11, 0.12), transparent 44%),
+        radial-gradient(circle at -10% 78%, rgba(14, 203, 129, 0.08), transparent 42%);
     }
 
-    .app-shell {
+    .exchange-shell {
       position: relative;
       z-index: 1;
-      max-width: 540px;
+      max-width: 560px;
       margin: 0 auto;
-      padding: 14px 14px 104px;
+      padding: 10px 12px 98px;
     }
 
-    /* Floating Liquid Glass Top Header */
-    .topbar {
+    /* Top Institutional App Bar */
+    .app-bar {
       position: sticky;
-      top: 10px;
-      z-index: 30;
+      top: 8px;
+      z-index: 35;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 12px 15px;
-      border-radius: 18px;
-      background: var(--bg-glass-strong);
-      backdrop-filter: blur(28px);
-      -webkit-backdrop-filter: blur(28px);
-      border: 1px solid var(--stroke-subtle);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-      margin-bottom: 14px;
+      padding: 10px 13px;
+      border-radius: 16px;
+      background: rgba(19, 23, 34, 0.9);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid var(--border-dim);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      margin-bottom: 12px;
     }
 
-    .brand-wrap {
+    .brand-left {
       display: flex;
       align-items: center;
       gap: 10px;
     }
 
-    .brand-mark {
+    .logo-hex {
       width: 36px;
       height: 36px;
-      border-radius: 11px;
-      background: linear-gradient(135deg, rgba(212, 175, 106, 0.25), rgba(212, 175, 106, 0.06));
-      border: 1px solid var(--stroke-gold);
+      border-radius: 10px;
+      background: linear-gradient(135deg, #fcd535 0%, #d49b06 100%);
+      color: #0b0e14;
+      font-weight: 800;
+      font-size: 13px;
       display: grid;
       place-items: center;
-      color: var(--gold-light);
-      font-weight: 700;
-      font-size: 13px;
-      letter-spacing: -0.03em;
+      letter-spacing: -0.04em;
     }
 
-    .brand-title h1 {
-      font-size: 15px;
-      font-weight: 700;
+    .brand-meta h1 {
+      font-size: 14.5px;
+      font-weight: 800;
       letter-spacing: -0.02em;
-      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sec-shield {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: var(--long-soft);
+      color: var(--long-green);
+      font-family: var(--font-mono);
     }
 
     .brand-sub {
       font-size: 11px;
-      color: var(--gold-primary);
-      font-weight: 500;
+      color: var(--text-sub);
       display: flex;
       align-items: center;
       gap: 5px;
+      margin-top: 1px;
     }
 
-    .status-dot {
-      width: 7px;
-      height: 7px;
+    .live-dot {
+      width: 6px;
+      height: 6px;
       border-radius: 50%;
-      background: var(--buy-green);
-      box-shadow: 0 0 8px var(--buy-green);
+      background: var(--long-green);
+      box-shadow: 0 0 8px var(--long-green);
     }
 
-    /* Liquid Buttons */
-    .liquid-btn {
+    /* Buttons */
+    .btn {
       appearance: none;
-      border: 1px solid var(--stroke-subtle);
-      background: rgba(255, 255, 255, 0.06);
-      color: var(--text-primary);
+      border: 1px solid var(--border-dim);
+      background: var(--bg-elevated);
+      color: var(--text-main);
       font-family: var(--font-sans);
       font-weight: 600;
-      font-size: 13px;
-      padding: 9px 14px;
-      border-radius: 12px;
+      font-size: 12.5px;
+      padding: 9px 13px;
+      border-radius: 10px;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 6px;
-      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, opacity 0.2s ease;
-      user-select: none;
+      transition: transform 0.14s ease, opacity 0.18s ease, background 0.18s ease;
     }
-    .liquid-btn:active {
-      transform: scale(0.95);
-    }
-    .liquid-btn:disabled {
-      opacity: 0.5;
-      pointer-events: none;
-    }
+    .btn:active { transform: scale(0.96); }
+    .btn:disabled { opacity: 0.5; pointer-events: none; }
 
-    .liquid-btn-gold {
-      background: linear-gradient(135deg, #e3c17e 0%, #b88f44 100%);
-      color: #090b10;
-      border: none;
-      box-shadow: 0 6px 20px rgba(212, 175, 106, 0.25);
-    }
-
-    .liquid-btn-buy {
-      background: linear-gradient(135deg, #22d487 0%, #139a60 100%);
-      color: #04130c;
+    .btn-amber {
+      background: linear-gradient(135deg, #fcd535 0%, #e0a800 100%);
+      color: #0b0e14;
       border: none;
       font-weight: 700;
     }
-
-    .liquid-btn-sell {
-      background: rgba(240, 84, 84, 0.14);
-      color: #ff7b7b;
-      border: 1px solid rgba(240, 84, 84, 0.28);
+    .btn-long {
+      background: var(--long-green);
+      color: #051810;
+      border: none;
+      font-weight: 700;
+    }
+    .btn-short {
+      background: var(--short-soft);
+      color: var(--short-red);
+      border: 1px solid rgba(246, 70, 93, 0.3);
+      font-weight: 600;
     }
 
-    /* Account Summary Hero Card */
-    .glass-card {
-      background: var(--bg-glass);
-      backdrop-filter: blur(28px);
-      -webkit-backdrop-filter: blur(28px);
-      border: 1px solid var(--stroke-subtle);
-      border-radius: var(--radius-lg);
-      padding: 16px;
-      margin-bottom: 14px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
+    /* Portfolio Wallet Card (Bybit/Binance Unified Margin Style) */
+    .wallet-card {
+      background: linear-gradient(165deg, rgba(26, 31, 45, 0.95) 0%, rgba(16, 20, 29, 0.95) 100%);
+      border: 1px solid var(--border-dim);
+      border-radius: 18px;
+      padding: 15px;
+      margin-bottom: 12px;
     }
 
-    .account-grid {
-      display: grid;
-      grid-template-columns: 1.25fr 1fr;
-      gap: 12px;
-      align-items: end;
+    .wallet-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 12px;
     }
 
-    .acc-label {
+    .wallet-label {
       font-size: 11px;
+      color: var(--text-sub);
       text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--text-secondary);
-      margin-bottom: 4px;
+      letter-spacing: 0.05em;
+      margin-bottom: 3px;
     }
 
-    .acc-equity {
+    .wallet-equity {
       font-family: var(--font-mono);
       font-size: 26px;
       font-weight: 700;
       letter-spacing: -0.03em;
-      color: var(--text-primary);
     }
 
-    .acc-metrics {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-      margin-top: 14px;
-      padding-top: 12px;
-      border-top: 1px solid var(--stroke-subtle);
-    }
-
-    .metric-item span {
-      display: block;
-      font-size: 11px;
-      color: var(--text-muted);
-    }
-    .metric-item strong {
+    .acct-chip {
       font-family: var(--font-mono);
-      font-size: 13px;
-      color: var(--text-primary);
+      font-size: 10.5px;
+      padding: 4px 8px;
+      border-radius: 7px;
+      background: var(--amber-soft);
+      color: var(--amber-light);
+      border: 1px solid var(--border-amber);
     }
 
-    .pnl-pos { color: var(--buy-green) !important; }
-    .pnl-neg { color: var(--sell-red) !important; }
-
-    /* Instrument Ticker Strip */
-    .symbol-strip {
-      display: flex;
+    .wallet-stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
       gap: 8px;
+      padding-top: 11px;
+      border-top: 1px solid var(--border-dim);
+    }
+
+    .w-stat span {
+      display: block;
+      font-size: 10.5px;
+      color: var(--text-sub);
+      margin-bottom: 2px;
+    }
+    .w-stat strong {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .up { color: var(--long-green) !important; }
+    .dn { color: var(--short-red) !important; }
+
+    /* Market Watch Ticker Strip */
+    .ticker-row {
+      display: flex;
+      gap: 7px;
       overflow-x: auto;
       padding-bottom: 6px;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
       scrollbar-width: none;
     }
-    .symbol-strip::-webkit-scrollbar { display: none; }
+    .ticker-row::-webkit-scrollbar { display: none; }
 
-    .sym-pill {
+    .pair-chip {
       flex: 0 0 auto;
-      padding: 9px 12px;
-      border-radius: 13px;
-      background: var(--bg-elevated);
-      border: 1px solid var(--stroke-subtle);
+      min-width: 106px;
+      padding: 8px 10px;
+      border-radius: 11px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-dim);
       cursor: pointer;
-      transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease;
-      min-width: 108px;
+      transition: border-color 0.18s ease, background 0.18s ease;
     }
-    .sym-pill:active { transform: scale(0.96); }
-    .sym-pill.active {
-      background: rgba(212, 175, 106, 0.14);
-      border-color: var(--gold-primary);
+    .pair-chip.active {
+      border-color: var(--amber);
+      background: rgba(240, 185, 11, 0.09);
     }
-    .sym-pill-top {
+    .pair-chip-head {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       margin-bottom: 3px;
     }
-    .sym-pill-price {
+    .pair-chip-price {
       font-family: var(--font-mono);
-      font-size: 13px;
-      color: var(--text-primary);
-    }
-    .sym-chg {
-      font-family: var(--font-mono);
-      font-size: 10px;
+      font-size: 12.5px;
       font-weight: 600;
     }
 
-    /* Candlestick Canvas Card */
-    .chart-header {
+    /* Exchange Chart Panel */
+    .panel-card {
+      background: var(--bg-card);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border-dim);
+      border-radius: 16px;
+      padding: 13px;
+      margin-bottom: 12px;
+    }
+
+    .chart-top {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 10px;
       gap: 8px;
       flex-wrap: wrap;
-    }
-    .chart-sym-info h2 {
-      font-size: 16px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      gap: 7px;
-    }
-    .chart-sym-info p {
-      font-size: 11px;
-      color: var(--text-secondary);
-    }
-    .tf-group {
-      display: flex;
-      gap: 4px;
-      background: rgba(0, 0, 0, 0.35);
-      padding: 3px;
-      border-radius: 10px;
-      border: 1px solid var(--stroke-subtle);
-    }
-    .tf-btn {
-      border: none;
-      background: transparent;
-      color: var(--text-secondary);
-      font-family: var(--font-mono);
-      font-size: 11px;
-      font-weight: 600;
-      padding: 5px 8px;
-      border-radius: 7px;
-      cursor: pointer;
-    }
-    .tf-btn.active {
-      background: var(--gold-dim);
-      color: var(--gold-light);
+      margin-bottom: 8px;
     }
 
-    .canvas-wrap {
-      position: relative;
-      width: 100%;
-      height: 225px;
-      border-radius: 12px;
-      overflow: hidden;
-      background: rgba(7, 9, 14, 0.72);
-      border: 1px solid rgba(255, 255, 255, 0.05);
+    .pair-headline {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
     }
-    canvas#candleChart {
+    .pair-headline h2 {
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .pair-bidask {
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--amber-light);
+    }
+
+    .tf-bar {
+      display: flex;
+      gap: 3px;
+      background: var(--bg-input);
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid var(--border-dim);
+    }
+    .tf-item {
+      border: none;
+      background: transparent;
+      color: var(--text-sub);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 4px 7px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .tf-item.active {
+      background: var(--bg-elevated);
+      color: var(--amber-light);
+    }
+
+    .chart-box {
+      width: 100%;
+      height: 235px;
+      border-radius: 10px;
+      background: #090c12;
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      overflow: hidden;
+      position: relative;
+    }
+    canvas#tvChart {
       width: 100%;
       height: 100%;
       display: block;
     }
 
-    .chart-actions {
+    /* Strategy Selector Bar */
+    .strat-bar {
       display: flex;
-      gap: 8px;
-      margin-top: 12px;
+      gap: 6px;
+      overflow-x: auto;
+      padding: 10px 0 4px;
+      scrollbar-width: none;
     }
-    .chart-actions .liquid-btn {
-      flex: 1;
-      padding: 11px 12px;
+    .strat-bar::-webkit-scrollbar { display: none; }
+
+    .strat-pill {
+      flex: 0 0 auto;
+      border: 1px solid var(--border-dim);
+      background: var(--bg-input);
+      color: var(--text-sub);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .strat-pill.active {
+      background: var(--amber-soft);
+      color: var(--amber-light);
+      border-color: var(--border-amber);
     }
 
-    /* Section Headings */
-    .sec-head {
+    /* Section Header */
+    .sec-bar {
       display: flex;
-      align-items: center;
       justify-content: space-between;
-      margin: 6px 2px 10px;
+      align-items: center;
+      margin: 6px 2px 9px;
     }
-    .sec-head h3 {
-      font-size: 14px;
+    .sec-bar h3 {
+      font-size: 13.5px;
       font-weight: 700;
-      color: var(--text-primary);
       letter-spacing: -0.01em;
     }
-    .badge-count {
+    .pill-badge {
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 10.5px;
       padding: 2px 8px;
       border-radius: 99px;
-      background: var(--gold-dim);
-      color: var(--gold-light);
+      background: var(--bg-elevated);
+      color: var(--amber-light);
     }
 
-    /* Signal Confirmation Card */
-    .signal-card {
-      background: var(--bg-glass);
-      backdrop-filter: blur(26px);
-      -webkit-backdrop-filter: blur(26px);
-      border: 1px solid var(--stroke-subtle);
-      border-radius: 18px;
-      padding: 15px;
+    /* 13-Field Institutional Signal Card */
+    .sig-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-dim);
+      border-radius: 16px;
+      padding: 14px;
       margin-bottom: 12px;
     }
-    .sig-top {
+    .sig-head {
       display: flex;
       justify-content: space-between;
       align-items: center;
       margin-bottom: 10px;
     }
-    .sig-pair {
+    .sig-sym {
       display: flex;
       align-items: center;
-      gap: 8px;
-      font-weight: 700;
+      gap: 7px;
       font-size: 15px;
+      font-weight: 800;
     }
-    .side-tag {
+    .dir-badge {
       font-family: var(--font-mono);
       font-size: 11px;
       font-weight: 700;
       padding: 3px 8px;
+      border-radius: 6px;
+    }
+    .dir-BUY { background: var(--long-soft); color: var(--long-green); }
+    .dir-SELL { background: var(--short-soft); color: var(--short-red); }
+
+    .strength-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--amber-light);
+      background: var(--amber-soft);
+      padding: 4px 8px;
       border-radius: 7px;
     }
-    .side-BUY { background: var(--buy-bg); color: var(--buy-green); }
-    .side-SELL { background: var(--sell-bg); color: var(--sell-red); }
 
-    .conf-badge {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--gold-light);
-      background: var(--gold-dim);
-      padding: 4px 9px;
-      border-radius: 8px;
-    }
-
-    .sig-levels {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-      background: rgba(6, 8, 13, 0.58);
-      padding: 10px;
-      border-radius: 12px;
-      margin-bottom: 10px;
-      border: 1px solid rgba(255, 255, 255, 0.04);
-    }
-    .lvl-box span {
-      display: block;
-      font-size: 10px;
-      color: var(--text-muted);
-      margin-bottom: 2px;
-    }
-    .lvl-box strong {
-      font-family: var(--font-mono);
-      font-size: 13px;
-    }
-
-    .sig-reason {
-      font-size: 12.5px;
-      color: var(--text-secondary);
-      margin-bottom: 12px;
-      line-height: 1.5;
-    }
-
-    .sig-lot-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 11px;
-      padding: 8px 10px;
-      border-radius: 10px;
-      background: rgba(255, 255, 255, 0.03);
-    }
-    .sig-lot-row label {
-      font-size: 12px;
-      color: var(--text-secondary);
-    }
-    .lot-input {
-      width: 92px;
-      background: rgba(0, 0, 0, 0.5);
-      border: 1px solid var(--stroke-subtle);
-      color: var(--text-primary);
-      font-family: var(--font-mono);
-      font-size: 13px;
-      font-weight: 600;
-      padding: 6px 8px;
-      border-radius: 8px;
-      text-align: right;
-    }
-
-    .sig-btns {
-      display: grid;
-      grid-template-columns: 1.6fr 1fr;
-      gap: 8px;
-    }
-
-    /* Position Cards */
-    .pos-card {
-      background: var(--bg-glass);
-      border: 1px solid var(--stroke-subtle);
-      border-radius: 16px;
-      padding: 14px;
-      margin-bottom: 10px;
-    }
-    .pos-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 8px;
-    }
-    .pos-pnl {
-      font-family: var(--font-mono);
-      font-size: 15px;
-      font-weight: 700;
-    }
-    .pos-meta {
+    .levels-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
       gap: 6px;
-      font-size: 12px;
-      color: var(--text-secondary);
-      margin-bottom: 10px;
+      background: var(--bg-input);
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border-dim);
+      margin-bottom: 8px;
       font-family: var(--font-mono);
+      font-size: 12px;
+    }
+    .tp-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .tp-cell {
+      background: rgba(14, 203, 129, 0.07);
+      border: 1px solid rgba(14, 203, 129, 0.2);
+      border-radius: 8px;
+      padding: 6px 8px;
+      text-align: center;
+      cursor: pointer;
+    }
+    .tp-cell span {
+      display: block;
+      font-size: 9.5px;
+      color: var(--text-sub);
+    }
+    .tp-cell strong {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--long-green);
     }
 
-    /* Chat Box */
-    .chat-messages {
-      max-height: 320px;
+    .sig-meta-list {
+      font-size: 12px;
+      color: var(--text-sub);
+      line-height: 1.5;
+      margin-bottom: 10px;
+    }
+    .sig-meta-list b { color: var(--text-main); }
+
+    .disclaimer-line {
+      font-size: 10.5px;
+      color: var(--text-dim);
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.02);
+      margin-bottom: 10px;
+    }
+
+    .exec-controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 9px;
+    }
+    .ctrl-box {
+      background: var(--bg-input);
+      border: 1px solid var(--border-dim);
+      border-radius: 9px;
+      padding: 6px 9px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      color: var(--text-sub);
+    }
+    .ctrl-input {
+      width: 72px;
+      background: transparent;
+      border: none;
+      color: var(--text-main);
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 12.5px;
+      text-align: right;
+    }
+    .ctrl-input:focus { outline: none; }
+
+    .action-split {
+      display: grid;
+      grid-template-columns: 1.65fr 1fr;
+      gap: 8px;
+    }
+
+    /* Sub-tabs for Trades / History / Journal */
+    .sub-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      background: var(--bg-panel);
+      padding: 4px;
+      border-radius: 11px;
+      border: 1px solid var(--border-dim);
+      margin-bottom: 12px;
+    }
+    .sub-tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-sub);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 8px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .sub-tab-btn.active {
+      background: var(--bg-elevated);
+      color: var(--amber-light);
+    }
+
+    /* Inputs & Forms */
+    .field-group { margin-bottom: 10px; }
+    .field-group label {
+      display: block;
+      font-size: 11.5px;
+      color: var(--text-sub);
+      margin-bottom: 4px;
+    }
+    .input-box {
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--border-dim);
+      color: var(--text-main);
+      border-radius: 10px;
+      padding: 9px 11px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+    }
+    .input-box:focus {
+      outline: none;
+      border-color: var(--amber);
+    }
+
+    /* AI Chat */
+    .chat-feed {
+      max-height: 330px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 10px;
-      margin-bottom: 12px;
-      padding-right: 4px;
+      gap: 9px;
+      margin-bottom: 10px;
     }
-    .msg-bubble {
-      padding: 11px 13px;
-      border-radius: 14px;
-      font-size: 13px;
+    .bubble {
+      padding: 10px 12px;
+      border-radius: 12px;
+      font-size: 12.5px;
       line-height: 1.5;
       white-space: pre-wrap;
     }
-    .msg-ai {
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid var(--stroke-subtle);
+    .bubble-ai {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-dim);
       align-self: flex-start;
     }
-    .msg-user {
-      background: var(--gold-dim);
-      border: 1px solid var(--stroke-gold);
-      color: var(--gold-light);
+    .bubble-user {
+      background: var(--amber-soft);
+      border: 1px solid var(--border-amber);
+      color: var(--amber-light);
       align-self: flex-end;
     }
-    .chat-form {
+
+    /* Profile Info Rows */
+    .kv-row {
       display: flex;
-      gap: 8px;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border-dim);
+      font-size: 12.5px;
     }
-    .text-field {
-      flex: 1;
-      background: rgba(0, 0, 0, 0.45);
-      border: 1px solid var(--stroke-subtle);
-      border-radius: 12px;
-      padding: 10px 12px;
-      color: var(--text-primary);
-      font-family: var(--font-sans);
-      font-size: 13px;
-    }
-    .text-field:focus, .lot-input:focus, select.text-field:focus {
-      outline: none;
-      border-color: var(--gold-primary);
-    }
+    .kv-row:last-child { border-bottom: none; }
+    .kv-row span { color: var(--text-sub); }
+    .kv-row strong { font-family: var(--font-mono); font-size: 12px; }
 
-    /* Settings Form */
-    .form-group {
-      margin-bottom: 12px;
-    }
-    .form-group label {
-      display: block;
-      font-size: 12px;
-      color: var(--text-secondary);
-      margin-bottom: 5px;
-    }
-    .form-group .text-field {
-      width: 100%;
-    }
+    /* Views */
+    .page-view { display: none; }
+    .page-view.active { display: block; }
 
-    /* Views visibility */
-    .tab-view { display: none; }
-    .tab-view.active { display: block; }
-
-    /* Bottom Floating Liquid Capsule Navigation */
-    .bottom-capsule {
+    /* Bottom Exchange Navigation Bar */
+    .bottom-dock {
       position: fixed;
-      bottom: 14px;
+      bottom: 10px;
       left: 50%;
       transform: translateX(-50%);
-      width: calc(100% - 28px);
-      max-width: 500px;
-      z-index: 40;
+      width: calc(100% - 20px);
+      max-width: 536px;
+      z-index: 45;
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 4px;
-      padding: 6px;
-      border-radius: 22px;
-      background: rgba(14, 17, 25, 0.88);
-      backdrop-filter: blur(28px);
-      -webkit-backdrop-filter: blur(28px);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+      grid-template-columns: repeat(5, 1fr);
+      gap: 3px;
+      padding: 5px;
+      border-radius: 18px;
+      background: rgba(16, 20, 29, 0.94);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
     }
 
-    .nav-tab {
+    .dock-btn {
       border: none;
       background: transparent;
-      color: var(--text-muted);
-      padding: 8px 4px;
-      border-radius: 16px;
+      color: var(--text-sub);
+      padding: 7px 2px;
+      border-radius: 13px;
       font-family: var(--font-sans);
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 600;
       cursor: pointer;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 3px;
+      gap: 2px;
       position: relative;
-      transition: color 0.2s ease, background 0.2s ease, transform 0.15s ease;
     }
-    .nav-tab:active { transform: scale(0.94); }
-    .nav-tab.active {
-      background: rgba(212, 175, 106, 0.15);
-      color: var(--gold-light);
+    .dock-btn.active {
+      background: var(--amber-soft);
+      color: var(--amber-light);
     }
-    .nav-dot-badge {
+    .dock-count {
       position: absolute;
-      top: 5px;
-      right: 18px;
-      min-width: 16px;
-      height: 16px;
-      padding: 0 4px;
+      top: 3px;
+      right: 12px;
+      min-width: 15px;
+      height: 15px;
       border-radius: 99px;
-      background: var(--gold-primary);
-      color: #090b10;
+      background: var(--amber);
+      color: #0b0e14;
       font-family: var(--font-mono);
-      font-size: 10px;
-      font-weight: 700;
+      font-size: 9.5px;
+      font-weight: 800;
       display: none;
       align-items: center;
       justify-content: center;
+      padding: 0 3px;
     }
 
-    /* Toast */
-    .toast {
+    .toast-msg {
       position: fixed;
-      top: 76px;
+      top: 70px;
       left: 50%;
-      transform: translateX(-50%) translateY(-16px);
-      background: rgba(18, 22, 32, 0.95);
-      border: 1px solid var(--stroke-gold);
-      color: var(--text-primary);
-      padding: 10px 16px;
-      border-radius: 12px;
-      font-size: 13px;
-      font-weight: 500;
-      z-index: 90;
+      transform: translateX(-50%) translateY(-12px);
+      background: #1c2230;
+      border: 1px solid var(--border-amber);
+      color: var(--text-main);
+      padding: 9px 15px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+      z-index: 95;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.22s ease, transform 0.22s ease;
-      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
-      max-width: 90vw;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+      max-width: 92vw;
       text-align: center;
     }
-    .toast.show {
+    .toast-msg.show {
       opacity: 1;
       transform: translateX(-50%) translateY(0);
     }
 
-    .empty-box {
+    .empty-state {
       text-align: center;
-      padding: 24px 14px;
-      color: var(--text-muted);
-      font-size: 13px;
+      padding: 22px 12px;
+      color: var(--text-dim);
+      font-size: 12.5px;
     }
   </style>
 </head>
 <body>
-  <div class="ambient-bg">
-    <div class="orb orb-gold"></div>
-    <div class="orb orb-emerald"></div>
-  </div>
+  <div class="ambient-glow"></div>
+  <div id="toast" class="toast-msg"></div>
 
-  <div id="toast" class="toast"></div>
-
-  <main class="app-shell">
-    <!-- Top Floating Bar -->
-    <header class="topbar">
-      <div class="brand-wrap">
-        <div class="brand-mark">MT5</div>
-        <div class="brand-title">
-          <h1>MT5 AI Trading Agent</h1>
+  <main class="exchange-shell">
+    <!-- Top Institutional Bar -->
+    <header class="app-bar">
+      <div class="brand-left">
+        <div class="logo-hex">QA</div>
+        <div class="brand-meta">
+          <h1>
+            QARA AI TRADER
+            <span class="sec-shield" title="HMAC-SHA256 + AES-Fernet Himoyalangan">🔐 SECURE</span>
+          </h1>
           <div class="brand-sub">
-            <span class="status-dot"></span>
-            <span id="modeBadgeText">Demo Simulyator • Tasdiqlash rejimi</span>
+            <span class="live-dot"></span>
+            <span id="topAccountStatus">Spot Live • Yuklanmoqda...</span>
           </div>
         </div>
       </div>
-      <button id="btnQuickScanAll" class="liquid-btn liquid-btn-gold" title="Barcha bozorlarni AI skanerlash">
-        ⚡ AI Skaner
-      </button>
+      <button id="btnScanAll" class="btn btn-amber">⚡ AI Skaner</button>
     </header>
 
-    <!-- Account Hero Summary -->
-    <section class="glass-card" aria-label="MT5 Hisob Holati">
-      <div class="account-grid">
+    <!-- Portfolio Unified Margin Card -->
+    <section class="wallet-card" aria-label="Portfolio Hisobi">
+      <div class="wallet-top">
         <div>
-          <div class="acc-label">MT5 Equity (Joriy Kapital)</div>
-          <div id="accEquity" class="acc-equity">$10,000.00</div>
+          <div class="wallet-label">Jami Kapital (MT5 Equity)</div>
+          <div id="uiEquity" class="wallet-equity">$10,000.00</div>
         </div>
         <div style="text-align: right;">
-          <div class="acc-label">Suzuvchi PnL</div>
-          <div id="accFloatingPnl" style="font-family: var(--font-mono); font-size: 17px; font-weight: 700;">$0.00</div>
+          <span id="uiModeBadge" class="acct-chip">DEMO $10K</span>
+          <div id="uiFloatingPnl" style="font-family: var(--font-mono); font-size: 14px; font-weight: 700; margin-top: 5px;">$0.00</div>
         </div>
       </div>
-      <div class="acc-metrics">
-        <div class="metric-item">
+      <div class="wallet-stats">
+        <div class="w-stat">
           <span>Balans</span>
-          <strong id="accBalance">$10,000.00</strong>
+          <strong id="uiBalance">$10,000</strong>
         </div>
-        <div class="metric-item">
+        <div class="w-stat">
+          <span>Bugungi PnL</span>
+          <strong id="uiDailyPnl">$0.00</strong>
+        </div>
+        <div class="w-stat">
           <span>Win Rate</span>
-          <strong id="accWinRate">0.0%</strong>
+          <strong id="uiWinRate">0.0%</strong>
         </div>
-        <div class="metric-item">
-          <span>Yopilgan PnL</span>
-          <strong id="accRealizedPnl">$0.00</strong>
+        <div class="w-stat">
+          <span>Drawdown</span>
+          <strong id="uiDrawdown">0.0%</strong>
         </div>
       </div>
     </section>
 
-    <!-- TAB 1: BOZOR VA SIGNALLAR -->
-    <section id="viewSignals" class="tab-view active">
-      <div id="symbolStrip" class="symbol-strip"></div>
+    <!-- PAGE 1: BOZOR & GRAFIK -->
+    <section id="pageMarkets" class="page-view active">
+      <div id="tickerStrip" class="ticker-row"></div>
 
-      <!-- Interactive Candlestick Chart -->
-      <div class="glass-card">
-        <div class="chart-header">
-          <div class="chart-sym-info">
-            <h2>
-              <span id="chartSymbolTitle">XAUUSD</span>
-              <span id="chartLivePrice" style="font-family: var(--font-mono); color: var(--gold-light); font-size: 15px;">—</span>
-            </h2>
-            <p id="chartSymbolSub">Oltin / Gold Spot • SMC + EMA20/50</p>
-          </div>
-          <div class="tf-group" id="tfSelector">
-            <button class="tf-btn" data-tf="M5">M5</button>
-            <button class="tf-btn active" data-tf="M15">M15</button>
-            <button class="tf-btn" data-tf="H1">H1</button>
-            <button class="tf-btn" data-tf="H4">H4</button>
-          </div>
-        </div>
-
-        <div class="canvas-wrap">
-          <canvas id="candleChart"></canvas>
-        </div>
-
-        <div class="chart-actions">
-          <button id="btnAnalyzeCurrent" class="liquid-btn liquid-btn-gold">
-            🧠 Shu grafik bo'yicha AI Signal olish
-          </button>
-        </div>
-      </div>
-
-      <!-- Pending Confirmation Signals -->
-      <div class="sec-head">
-        <h3>Tasdiq kutayotgan AI Signallar</h3>
-        <span id="pendingCountBadge" class="badge-count">0 ta</span>
-      </div>
-      <div id="pendingSignalsList"></div>
-    </section>
-
-    <!-- TAB 2: MT5 BITIMLAR (OCHIQ VA TARIH) -->
-    <section id="viewPositions" class="tab-view">
-      <div class="sec-head">
-        <h3>Ochiq MT5 Pozitsiyalar</h3>
-        <span id="openCountBadge" class="badge-count">0 ta</span>
-      </div>
-      <div id="openPositionsList"></div>
-
-      <div class="sec-head" style="margin-top: 18px;">
-        <h3>Yopilgan bitimlar tarixi</h3>
-      </div>
-      <div id="closedPositionsList"></div>
-    </section>
-
-    <!-- TAB 3: AI TREYDER YORDAMCHI -->
-    <section id="viewChat" class="tab-view">
-      <div class="glass-card">
-        <div class="sec-head" style="margin-top: 0;">
-          <h3>AI Treyder Maslahatchi</h3>
-          <span class="badge-count">SMC / Price Action</span>
-        </div>
-        <div id="chatMessages" class="chat-messages">
-          <div class="msg-bubble msg-ai">Assalomu alaykum! Men MT5 AI Agent yordamchisiman.
-XAUUSD (Oltin), EURUSD, GBPUSD yoki US30 / NAS100 bo'yicha savolingizni yozing — joriy narx va indikatorlarni tahlil qilib beraman.</div>
-        </div>
-        <form id="chatForm" class="chat-form">
-          <input id="chatInput" type="text" class="text-field" placeholder="Masalan: XAUUSD holati qanday?" autocomplete="off" />
-          <button type="submit" id="btnSendChat" class="liquid-btn liquid-btn-gold">Yuborish</button>
-        </form>
-      </div>
-    </section>
-
-    <!-- TAB 4: MT5 ULANISH VA RISK SOZLAMALARI -->
-    <section id="viewSettings" class="tab-view">
-      <!-- Exness / MT5 Demo & Real Quick Connect Card -->
-      <div class="glass-card">
-        <div class="sec-head" style="margin-top: 0;">
-          <h3>➕ Exness / MT5 Demo Hisob Ulash</h3>
-          <span id="connectedMt5Badge" class="badge-count">Ulashga tayyor</span>
-        </div>
-        <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">
-          Telefoningizdagi <b>Exness Demo</b> (yoki istalgan broker MT5) hisobingizni kiriting — tasdiqlangan signallar to'g'ridan-to'g'ri MT5 ilovangizda ochiladi:
-        </p>
-        <form id="exnessConnectForm">
-          <div class="form-group">
-            <label for="mt5LoginInput">MT5 Login raqami</label>
-            <input id="mt5LoginInput" type="text" inputmode="numeric" class="text-field" placeholder="Masalan: 185492011" required />
-          </div>
-
-          <div class="form-group">
-            <label for="mt5PasswordInput">MT5 Savdo Paroli (Investor parol emas)</label>
-            <input id="mt5PasswordInput" type="password" class="text-field" placeholder="MT5 savdo parolingiz" required />
-          </div>
-
-          <div class="form-group">
-            <label for="mt5ServerInput">MT5 Server nomi (Exness Trial / Real)</label>
-            <input id="mt5ServerInput" list="exnessServersList" type="text" class="text-field" placeholder="Masalan: Exness-MT5Trial8" required />
-            <datalist id="exnessServersList">
-              <option value="Exness-MT5Trial"></option>
-              <option value="Exness-MT5Trial5"></option>
-              <option value="Exness-MT5Trial6"></option>
-              <option value="Exness-MT5Trial7"></option>
-              <option value="Exness-MT5Trial8"></option>
-              <option value="Exness-MT5Trial9"></option>
-              <option value="Exness-MT5Trial10"></option>
-              <option value="Exness-MT5Trial11"></option>
-              <option value="Exness-MT5Real"></option>
-            </datalist>
-          </div>
-
-          <div class="form-group">
-            <label for="mt5SuffixSelect">Simvol qo'shimchasi (Exness Standard hisobda "m" bo'ladi)</label>
-            <select id="mt5SuffixSelect" class="text-field">
-              <option value="m">Exness Standard / Demo — "m" (XAUUSDm, EURUSDm)</option>
-              <option value="">Standart / Raw / Zero — qo'shimchasiz (XAUUSD)</option>
-              <option value="c">Cent hisob — "c" (XAUUSDc)</option>
-            </select>
-          </div>
-
-          <div class="form-group">
-            <label for="mt5MetaTokenQuick">MetaApi Cloud Token (<a href="https://app.metaapi.cloud" target="_blank" style="color:var(--gold-light);">app.metaapi.cloud</a> bepul ko'prik kaliti)</label>
-            <input id="mt5MetaTokenQuick" type="password" class="text-field" placeholder="Agar oldin kiritgan bo'lsangiz bo'sh qoldiring" />
-          </div>
-
-          <button type="submit" id="btnConnectExness" class="liquid-btn liquid-btn-buy" style="width: 100%;">
-            🔗 Exness / MT5 Hisobni Ulash
-          </button>
-        </form>
-      </div>
-
-      <div class="glass-card">
-        <div class="sec-head" style="margin-top: 0;">
-          <h3>Rejim va Risk Sozlamalari</h3>
-        </div>
-        <form id="settingsForm">
-          <div class="form-group">
-            <label for="cfgBrokerMode">Faol Savdo Rejimi</label>
-            <select id="cfgBrokerMode" class="text-field">
-              <option value="simulator">Ichki Demo Simulyator ($10,000 virtual hisob)</option>
-              <option value="metaapi">Ulangan Exness / MT5 Cloud hisob (MetaApi)</option>
-              <option value="mt5_bridge">Windows VPS MT5 Bridge (Rasmiy Python kutubxona)</option>
-            </select>
-          </div>
-
-          <div class="form-group">
-            <label for="cfgRiskPercent">Har bir bitim uchun Risk foizi (% balansdan)</label>
-            <input id="cfgRiskPercent" type="number" step="0.1" min="0.1" max="10" class="text-field" value="1.0" />
-          </div>
-
-          <div class="form-group">
-            <label for="cfgMinConf">Avto-skaner minimal AI ishonch darajasi (%)</label>
-            <input id="cfgMinConf" type="number" step="1" min="60" max="95" class="text-field" value="72" />
-          </div>
-
-          <div id="metaApiFields" style="display: none;">
-            <div class="form-group">
-              <label for="cfgMetaToken">MetaApi Token (app.metaapi.cloud)</label>
-              <input id="cfgMetaToken" type="password" class="text-field" placeholder="MetaApi JWT tokeningiz" />
+      <div class="panel-card">
+        <div class="chart-top">
+          <div>
+            <div class="pair-headline">
+              <h2 id="chartSym">XAUUSD</h2>
+              <span id="chartBidAsk" class="pair-bidask">—</span>
             </div>
-            <div class="form-group">
-              <label for="cfgMetaAccId">MetaApi Account ID</label>
-              <input id="cfgMetaAccId" type="text" class="text-field" placeholder="Avtomatik to'ldiriladi" />
-            </div>
+            <div id="chartSubInfo" style="font-size: 11px; color: var(--text-sub);">Gold Spot • EMA 20/50 + Volume</div>
           </div>
-
-          <div id="bridgeFields" style="display: none;">
-            <div class="form-group">
-              <label for="cfgBridgeUrl">Windows VPS Bridge URL</label>
-              <input id="cfgBridgeUrl" type="text" class="text-field" placeholder="http://VPS_IP:8090" />
-            </div>
-            <div class="form-group">
-              <label for="cfgBridgeSecret">Bridge maxfiy kaliti</label>
-              <input id="cfgBridgeSecret" type="password" class="text-field" placeholder="MT5_BRIDGE_SECRET" />
-            </div>
+          <div class="tf-bar" id="tfBar">
+            <button class="tf-item" data-tf="M1">M1</button>
+            <button class="tf-item" data-tf="M5">M5</button>
+            <button class="tf-item active" data-tf="M15">M15</button>
+            <button class="tf-item" data-tf="H1">H1</button>
+            <button class="tf-item" data-tf="H4">H4</button>
+            <button class="tf-item" data-tf="D1">D1</button>
           </div>
-
-          <button type="submit" id="btnSaveSettings" class="liquid-btn liquid-btn-gold" style="width: 100%; margin-top: 4px;">
-            💾 Sozlamalarni saqlash
-          </button>
-        </form>
-      </div>
-
-      <div class="glass-card">
-        <div class="sec-head" style="margin-top: 0;">
-          <h3>Ichki Demo Simulyator boshqaruvi</h3>
         </div>
-        <p style="font-size: 12.5px; color: var(--text-secondary); margin-bottom: 12px;">
-          Ichki simulyator balansini boshlang'ich <strong>$10,000.00</strong> holatiga qaytarish va ochiq demo bitimlarni yopish:
-        </p>
-        <button id="btnResetDemo" type="button" class="liquid-btn liquid-btn-sell" style="width: 100%;">
-          🔄 Ichki Demo balansni $10,000 ga tiklash
+
+        <div class="chart-box">
+          <canvas id="tvChart"></canvas>
+        </div>
+
+        <!-- Strategy Selector Strip -->
+        <div id="strategyStrip" class="strat-bar"></div>
+
+        <button id="btnGeneratePairSignal" class="btn btn-amber" style="width: 100%; margin-top: 8px; padding: 11px;">
+          🧠 Tanlangan Strategiya bo'yicha Signal Yaratish
         </button>
+      </div>
+
+      <!-- Quick Risk & Lot Calculator -->
+      <div class="panel-card">
+        <div class="sec-bar" style="margin-top: 0;">
+          <h3>⚖ Risk & Lot Kalkulyatori (1%–2% Qoidasi)</h3>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 7px; align-items: end;">
+          <div class="field-group" style="margin:0;">
+            <label for="calcBal">Kapital ($)</label>
+            <input id="calcBal" type="number" class="input-box" value="1000" />
+          </div>
+          <div class="field-group" style="margin:0;">
+            <label for="calcRisk">Risk (%)</label>
+            <input id="calcRisk" type="number" step="0.1" min="0.2" max="5" class="input-box" value="1.0" />
+          </div>
+          <button id="btnCalcRisk" class="btn">Hisoblash</button>
+        </div>
+        <div id="calcResultBox" style="margin-top: 9px; font-size: 11.5px; color: var(--text-sub); font-family: var(--font-mono);"></div>
+      </div>
+    </section>
+
+    <!-- PAGE 2: AI SIGNALLAR (TASDIQLASH REJIMI) -->
+    <section id="pageSignals" class="page-view">
+      <div class="sec-bar">
+        <h3>Tasdiq kutayotgan QARA AI Signallar</h3>
+        <span id="sigCountPill" class="pill-badge">0 ta</span>
+      </div>
+      <div id="signalsContainer"></div>
+    </section>
+
+    <!-- PAGE 3: BITIMLAR, TARIX VA JURNAL -->
+    <section id="pageTrades" class="page-view">
+      <div class="sub-tabs">
+        <button class="sub-tab-btn active" data-sub="subOpen">Ochiq (<span id="subOpenCnt">0</span>)</button>
+        <button class="sub-tab-btn" data-sub="subHistory">Savdo Tarixi</button>
+        <button class="sub-tab-btn" data-sub="subJournal">Jurnal</button>
+      </div>
+
+      <div id="subOpen" class="sub-pane">
+        <div id="openTradesContainer"></div>
+      </div>
+
+      <div id="subHistory" class="sub-pane" style="display: none;">
+        <div id="historyTradesContainer"></div>
+      </div>
+
+      <div id="subJournal" class="sub-pane" style="display: none;">
+        <div class="panel-card">
+          <div class="sec-bar" style="margin-top:0;">
+            <h3>📓 Yangi Kundalik Qaydi</h3>
+          </div>
+          <form id="journalForm">
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+              <div class="field-group">
+                <label>Instrument</label>
+                <select id="jSym" class="input-box">
+                  <option value="XAUUSD">XAUUSD</option>
+                  <option value="EURUSD">EURUSD</option>
+                  <option value="GBPUSD">GBPUSD</option>
+                  <option value="BTCUSD">BTCUSD</option>
+                  <option value="NAS100">NAS100</option>
+                  <option value="US30">US30</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label>Psixologik holat</label>
+                <select id="jEmotion" class="input-box">
+                  <option value="Intizomli">✅ Intizomli (Reja bo'yicha)</option>
+                  <option value="Sokin">🧘 Sokin</option>
+                  <option value="FOMO">⚠️ FOMO (Shoshilish)</option>
+                  <option value="Ikki_lanish">🤔 Ikkilanish</option>
+                </select>
+              </div>
+            </div>
+            <div class="field-group">
+              <label>Savdo izohi va xulosa</label>
+              <input id="jNote" type="text" class="input-box" placeholder="Masalan: London Killzone FVG va BOS tasdiqlandi..." required />
+            </div>
+            <button type="submit" class="btn btn-amber" style="width:100%;">➕ Jurnalga Saqlash</button>
+          </form>
+        </div>
+        <div id="journalListContainer"></div>
+      </div>
+    </section>
+
+    <!-- PAGE 4: QARA AI DESK (4-BLOKLI ANALITIK CHAT & TA'LIM) -->
+    <section id="pageAiDesk" class="page-view">
+      <div class="panel-card">
+        <div class="sec-bar" style="margin-top: 0;">
+          <h3>🤖 QARA AI — Hedge Fund Analitik</h3>
+          <span class="pill-badge">UZ • RU • EN</span>
+        </div>
+        <div style="display:flex; gap:6px; overflow-x:auto; margin-bottom:10px; padding-bottom:4px;">
+          <button class="strat-pill" onclick="quickAsk('XAUUSD SMC va ICT bo`yicha tahlil qil')">🥇 XAUUSD SMC</button>
+          <button class="strat-pill" onclick="quickAsk('BTCUSD hozirgi likvidlik va trend holati')">₿ BTCUSD Tahlil</button>
+          <button class="strat-pill" onclick="quickAsk('Menga 1% risk bilan kunlik trading plan tuzib ber')">📋 Trading Plan</button>
+          <button class="strat-pill" onclick="quickAsk('ICT Optimal Trade Entry va FVG nima?')">🎓 ICT Dars</button>
+        </div>
+        <div id="chatFeed" class="chat-feed">
+          <div class="bubble bubble-ai">📊 Tahlil: Salom! Men QARA AI TRADER — institutsional tahlil va risk-menejment agentiman.
+📈 Setup: SMC, ICT, Wyckoff, Price Action va 20+ indikator asosida ishlayman.
+⚠ Risk: Bozorlarda 100% kafolat yo'q; har doim 1%–2% risk qoidasiga amal qiling.
+🧠 Xulosa: Savolingizni O'zbek, Rus yoki Ingliz tilida yozing!</div>
+        </div>
+        <form id="chatForm" style="display:flex; gap:7px;">
+          <input id="chatMsgInput" type="text" class="input-box" placeholder="Savol yoki simvol yozing (XAUUSD, BTCUSD...)" autocomplete="off" />
+          <button type="submit" class="btn btn-amber">Yuborish</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- PAGE 5: PROFIL, XAVFSIZLIK VA MT5 HISOB ULASH -->
+    <section id="pageProfile" class="page-view">
+      <!-- User Identity & Security Card -->
+      <div class="panel-card">
+        <div class="sec-bar" style="margin-top: 0;">
+          <h3>👤 Treyder Profili va Xavfsizlik</h3>
+          <span id="profRoleBadge" class="pill-badge">TRADER</span>
+        </div>
+        <div class="kv-row">
+          <span>Telegram ID (Biriktirilgan)</span>
+          <strong id="profTgId">—</strong>
+        </div>
+        <div class="kv-row">
+          <span>Foydalanuvchi</span>
+          <strong id="profName">—</strong>
+        </div>
+        <div class="kv-row">
+          <span>Autentifikatsiya himoyasi</span>
+          <strong id="profAuthMethod" style="color: var(--long-green);">HMAC-SHA256</strong>
+        </div>
+        <div class="kv-row">
+          <span>Shifrlash standarti</span>
+          <strong style="color: var(--long-green);">AES-128 Fernet + TLS</strong>
+        </div>
+        <div class="kv-row">
+          <span>Ulangan MT5 Hisob</span>
+          <strong id="profMt5Status">Demo Simulyator</strong>
+        </div>
+      </div>
+
+      <!-- Connect Exness / MT5 Account -->
+      <div class="panel-card">
+        <div class="sec-bar" style="margin-top: 0;">
+          <h3>🔗 MT5 / Exness Savdo Hisobini Ulash</h3>
+        </div>
+        <p style="font-size: 11.5px; color: var(--text-sub); margin-bottom: 10px;">
+          MT5 parolingiz server bazasida <b>umuman saqlanmaydi</b> (faqat bir martalik TLS ulanish uchun ishlatiladi). MetaApi tokeningiz esa <b>AES-Fernet</b> bilan shifrlanadi.
+        </p>
+        <form id="mt5ConnectForm">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div class="field-group">
+              <label>MT5 Login</label>
+              <input id="inMt5Login" type="text" inputmode="numeric" class="input-box" placeholder="18549201" required />
+            </div>
+            <div class="field-group">
+              <label>MT5 Savdo Paroli</label>
+              <input id="inMt5Pass" type="password" class="input-box" placeholder="••••••••" required />
+            </div>
+          </div>
+          <div style="display:grid; grid-template-columns:1.3fr 1fr; gap:8px;">
+            <div class="field-group">
+              <label>MT5 Server (Exness / Broker)</label>
+              <input id="inMt5Server" list="brokerServers" type="text" class="input-box" placeholder="Exness-MT5Trial8" required />
+              <datalist id="brokerServers">
+                <option value="Exness-MT5Trial5"></option>
+                <option value="Exness-MT5Trial6"></option>
+                <option value="Exness-MT5Trial7"></option>
+                <option value="Exness-MT5Trial8"></option>
+                <option value="Exness-MT5Trial9"></option>
+                <option value="Exness-MT5Trial10"></option>
+                <option value="Exness-MT5Real"></option>
+              </datalist>
+            </div>
+            <div class="field-group">
+              <label>Simvol suffiksi</label>
+              <select id="inMt5Suffix" class="input-box">
+                <option value="m">Exness "m" (XAUUSDm)</option>
+                <option value="">Standart (XAUUSD)</option>
+                <option value="c">Cent "c" (XAUUSDc)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-group">
+            <label>MetaApi Cloud Token (<a href="https://app.metaapi.cloud" target="_blank" style="color:var(--amber-light);">app.metaapi.cloud</a>)</label>
+            <input id="inMetaToken" type="password" class="input-box" placeholder="Oldin kiritilgan bo'lsa bo'sh qoldiring" />
+          </div>
+          <button type="submit" id="btnMt5Connect" class="btn btn-long" style="width: 100%;">
+            🔐 Xavfsiz Ulash va Faollashtirish
+          </button>
+        </form>
+      </div>
+
+      <!-- Risk & Mode Settings -->
+      <div class="panel-card">
+        <div class="sec-bar" style="margin-top: 0;">
+          <h3>⚙️ Savdo Rejimi va Risk Boshqaruvi</h3>
+        </div>
+        <form id="prefsForm">
+          <div class="field-group">
+            <label>Faol Hisob Rejimi</label>
+            <select id="prefBrokerMode" class="input-box">
+              <option value="simulator">Ichki Demo Simulyator ($10,000)</option>
+              <option value="metaapi">Ulangan MT5 / Exness Hisob (MetaApi Cloud)</option>
+              <option value="mt5_bridge">Windows VPS MT5 Bridge</option>
+            </select>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div class="field-group">
+              <label>1 Bitim Riski (% — Tavsiya 1%)</label>
+              <input id="prefRiskPct" type="number" step="0.1" min="0.2" max="5" class="input-box" value="1.0" />
+            </div>
+            <div class="field-group">
+              <label>Kunlik Max Zarar Limiti (%)</label>
+              <input id="prefMaxDaily" type="number" step="0.5" min="1" max="15" class="input-box" value="4.0" />
+            </div>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div class="field-group">
+              <label>Asosiy Taymfreym</label>
+              <select id="prefTf" class="input-box">
+                <option value="M5">M5 (Scalping)</option>
+                <option value="M15">M15 (Intraday)</option>
+                <option value="H1">H1 (Swing)</option>
+                <option value="H4">H4 (Position)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label>Interfeys / AI Tili</label>
+              <select id="prefLang" class="input-box">
+                <option value="uz">O'zbekcha</option>
+                <option value="ru">Русский</option>
+                <option value="en">English</option>
+              </select>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-amber" style="width:100%;">💾 Sozlamalarni Saqlash</button>
+        </form>
+
+        <button id="btnResetSim" type="button" class="btn btn-short" style="width:100%; margin-top:10px;">
+          🔄 Shaxsiy Demo Balansni $10,000 ga Tiklash
+        </button>
+      </div>
+
+      <!-- Railway Admin Panel (Visible ONLY if user.is_admin === true) -->
+      <div id="adminPanelCard" class="panel-card" style="display: none; border-color: var(--border-amber);">
+        <div class="sec-bar" style="margin-top: 0;">
+          <h3>🛡 Railway Admin Boshqaruvi</h3>
+          <button id="btnLoadAdmin" class="btn" style="padding:5px 10px; font-size:11px;">Yangilash</button>
+        </div>
+        <div id="adminUsersBox" style="font-size: 11.5px; color: var(--text-sub); font-family: var(--font-mono);"></div>
       </div>
     </section>
   </main>
 
-  <!-- Bottom Capsule Navigation -->
-  <nav class="bottom-capsule" aria-label="Asosiy navigatsiya">
-    <button class="nav-tab active" data-target="viewSignals" id="navSignals">
-      <span>📊 Signallar</span>
-      <span id="navBadgeSignals" class="nav-dot-badge">0</span>
+  <!-- Bottom 5-Tab Institutional Exchange Navigation -->
+  <nav class="bottom-dock" aria-label="Asosiy menyu">
+    <button class="dock-btn active" data-page="pageMarkets">
+      <span>📊</span>
+      <span>Bozor</span>
     </button>
-    <button class="nav-tab" data-target="viewPositions" id="navPositions">
-      <span>💼 Bitimlar</span>
-      <span id="navBadgePositions" class="nav-dot-badge">0</span>
+    <button class="dock-btn" data-page="pageSignals">
+      <span>⚡</span>
+      <span>Signallar</span>
+      <span id="badgeSignals" class="dock-count">0</span>
     </button>
-    <button class="nav-tab" data-target="viewChat" id="navChat">
-      <span>🤖 AI Chat</span>
+    <button class="dock-btn" data-page="pageTrades">
+      <span>💼</span>
+      <span>Bitimlar</span>
+      <span id="badgeTrades" class="dock-count">0</span>
     </button>
-    <button class="nav-tab" data-target="viewSettings" id="navSettings">
-      <span>⚙️ MT5 Sozlama</span>
+    <button class="dock-btn" data-page="pageAiDesk">
+      <span>🤖</span>
+      <span>Qara AI</span>
+    </button>
+    <button class="dock-btn" data-page="pageProfile">
+      <span>👤</span>
+      <span>Profil</span>
     </button>
   </nav>
 
   <script>
-    // Telegram WebApp SDK integratsiyasi
     const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
     if (tg) {
       tg.ready();
       tg.expand();
+      if (tg.setHeaderColor) tg.setHeaderColor('#0b0e14');
+      if (tg.setBackgroundColor) tg.setBackgroundColor('#0b0e14');
     }
 
+    const urlParams = new URLSearchParams(window.location.search);
+    const signedUrlToken = urlParams.get('token') || '';
+
     const state = {
-      selectedSymbol: 'XAUUSD',
+      symbol: 'XAUUSD',
       timeframe: 'M15',
+      strategy: 'SMC_ICT',
+      profile: null,
+      account: null,
       quotes: [],
+      strategies: [],
       candles: [],
       pendingSignals: [],
       openPositions: [],
       closedPositions: [],
-      account: null,
-      settings: null,
+      journal: [],
     };
 
-    function showToast(text) {
+    function toast(msg) {
       const el = document.getElementById('toast');
-      el.textContent = text;
+      el.textContent = msg;
       el.classList.add('show');
-      clearTimeout(window.__toastTimer);
-      window.__toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+      clearTimeout(window.__tTimer);
+      window.__tTimer = setTimeout(() => el.classList.remove('show'), 3200);
     }
 
-    function fmtUsd(val, showPlus = false) {
-      const n = Number(val || 0);
-      const sign = n < 0 ? '-' : (showPlus && n > 0 ? '+' : '');
-      return `${sign}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    function money(v, sign = false) {
+      const n = Number(v || 0);
+      const p = n < 0 ? '-' : (sign && n > 0 ? '+' : '');
+      return `${p}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     }
 
-    // Navigation Tabs
-    document.querySelectorAll('.nav-tab').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
-        document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
-        btn.classList.add('active');
-        document.getElementById(btn.dataset.target).classList.add('active');
-        if (btn.dataset.target === 'viewSignals') {
-          drawCandlestickChart();
-        }
-      });
-    });
-
-    // Timeframe selector
-    document.querySelectorAll('.tf-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        document.querySelectorAll('.tf-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        state.timeframe = btn.dataset.tf;
-        await loadCandles(state.selectedSymbol, state.timeframe);
-      });
-    });
-
-    // Broker Mode dynamic fields
-    document.getElementById('cfgBrokerMode').addEventListener('change', (e) => {
-      const mode = e.target.value;
-      document.getElementById('metaApiFields').style.display = mode === 'metaapi' ? 'block' : 'none';
-      document.getElementById('bridgeFields').style.display = mode === 'mt5_bridge' ? 'block' : 'none';
-    });
-
-    async function apiCall(path, options = {}) {
-      const res = await fetch(path, {
-        headers: { 'Content-Type': 'application/json' },
-        ...options,
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.detail || 'Server xatosi yuz berdi');
+    async function api(path, opts = {}) {
+      const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+      if (tg && tg.initData) {
+        headers['X-Telegram-Init-Data'] = tg.initData;
       }
+      if (signedUrlToken) {
+        headers['X-Webapp-Token'] = signedUrlToken;
+      }
+      const res = await fetch(path, { ...opts, headers });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Xatolik yuz berdi');
       return data;
     }
 
-    function renderAccount() {
+    // Bottom Dock Navigation
+    document.querySelectorAll('.dock-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.dock-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.page-view').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.page).classList.add('active');
+        if (btn.dataset.page === 'pageMarkets') renderChart();
+      });
+    });
+
+    // Sub-tabs inside Trades page
+    document.querySelectorAll('.sub-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.sub-tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.sub-pane').forEach(p => p.style.display = 'none');
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.sub).style.display = 'block';
+      });
+    });
+
+    // Timeframe Bar
+    document.querySelectorAll('.tf-item').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        document.querySelectorAll('.tf-item').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.timeframe = btn.dataset.tf;
+        await fetchCandles();
+      });
+    });
+
+    function renderWalletAndProfile(populateInputs = false) {
       const acc = state.account;
-      if (!acc) return;
-      document.getElementById('modeBadgeText').textContent = `${acc.mode_label} • Faqat tasdiqlash`;
-      document.getElementById('accEquity').textContent = fmtUsd(acc.equity);
-      document.getElementById('accBalance').textContent = fmtUsd(acc.balance);
-      document.getElementById('accWinRate').textContent = `${acc.win_rate}% (${acc.total_closed})`;
+      const prof = state.profile;
+      if (!acc || !prof) return;
 
-      const fpnl = document.getElementById('accFloatingPnl');
-      fpnl.textContent = fmtUsd(acc.floating_pnl, true);
-      fpnl.className = acc.floating_pnl >= 0 ? 'pnl-pos' : 'pnl-neg';
+      document.getElementById('topAccountStatus').textContent = `${acc.mode_label} • ${prof.selected_strategy}`;
+      document.getElementById('uiModeBadge').textContent = acc.mode === 'metaapi' ? `MT5 LIVE/DEMO` : `SIMULATOR`;
+      document.getElementById('uiEquity').textContent = money(acc.equity);
+      document.getElementById('uiBalance').textContent = money(acc.balance);
+      document.getElementById('uiWinRate').textContent = `${acc.win_rate}%`;
+      document.getElementById('uiDrawdown').textContent = `${acc.drawdown_pct}%`;
 
-      const rpnl = document.getElementById('accRealizedPnl');
-      rpnl.textContent = fmtUsd(acc.realized_pnl, true);
-      rpnl.className = acc.realized_pnl >= 0 ? 'pnl-pos' : 'pnl-neg';
+      const fp = document.getElementById('uiFloatingPnl');
+      fp.textContent = `${money(acc.floating_pnl, true)} PnL`;
+      fp.className = acc.floating_pnl >= 0 ? 'up' : 'dn';
+
+      const dp = document.getElementById('uiDailyPnl');
+      dp.textContent = money(acc.daily_pnl, true);
+      dp.className = acc.daily_pnl >= 0 ? 'up' : 'dn';
+
+      // Profile tab
+      document.getElementById('profTgId').textContent = prof.telegram_id;
+      document.getElementById('profName').textContent = `${prof.first_name || 'Trader'} ${prof.username ? '(@' + prof.username + ')' : ''}`;
+      document.getElementById('profRoleBadge').textContent = prof.role;
+      document.getElementById('profAuthMethod').textContent = prof.auth_method === 'telegram_webapp_hmac'
+        ? 'Telegram HMAC-SHA256'
+        : (prof.auth_method === 'signed_token' ? 'Signed Bot Token' : 'Local Preview');
+      document.getElementById('profMt5Status').textContent = prof.mt5_login
+        ? `${prof.mt5_login} (${prof.mt5_server})`
+        : 'Shaxsiy Demo ($10,000)';
+
+      if (prof.is_admin) {
+        document.getElementById('adminPanelCard').style.display = 'block';
+      }
+
+      if (populateInputs) {
+        state.strategy = prof.selected_strategy || 'SMC_ICT';
+        document.getElementById('prefBrokerMode').value = prof.broker_mode;
+        document.getElementById('prefRiskPct').value = prof.risk_percent;
+        document.getElementById('prefMaxDaily').value = prof.max_daily_risk_percent;
+        document.getElementById('prefTf').value = prof.default_timeframe;
+        document.getElementById('prefLang').value = prof.language || 'uz';
+        document.getElementById('calcBal').value = Math.round(acc.balance);
+        if (prof.mt5_login) document.getElementById('inMt5Login').value = prof.mt5_login;
+        if (prof.mt5_server) document.getElementById('inMt5Server').value = prof.mt5_server;
+        if (typeof prof.mt5_symbol_suffix === 'string') document.getElementById('inMt5Suffix').value = prof.mt5_symbol_suffix;
+      }
     }
 
-    function renderSymbolStrip() {
-      const wrap = document.getElementById('symbolStrip');
-      wrap.innerHTML = state.quotes.map(q => {
-        const active = q.symbol === state.selectedSymbol ? 'active' : '';
-        const chgClass = q.change_pct >= 0 ? 'pnl-pos' : 'pnl-neg';
-        const chgSign = q.change_pct >= 0 ? '+' : '';
+    function renderTickerAndStrategies() {
+      const strip = document.getElementById('tickerStrip');
+      strip.innerHTML = state.quotes.map(q => {
+        const act = q.symbol === state.symbol ? 'active' : '';
+        const cls = q.change_pct >= 0 ? 'up' : 'dn';
+        const sgn = q.change_pct >= 0 ? '+' : '';
         return `
-          <div class="sym-pill ${active}" onclick="selectSymbol('${q.symbol}')">
-            <div class="sym-pill-top">
+          <div class="pair-chip ${act}" onclick="pickSymbol('${q.symbol}')">
+            <div class="pair-chip-head">
               <span>${q.symbol}</span>
-              <span class="sym-chg ${chgClass}">${chgSign}${q.change_pct.toFixed(2)}%</span>
+              <span class="${cls}" style="font-family:var(--font-mono); font-size:10px;">${sgn}${q.change_pct.toFixed(2)}%</span>
             </div>
-            <div class="sym-pill-price">${q.bid}</div>
+            <div class="pair-chip-price">${q.bid}</div>
           </div>
         `;
       }).join('');
 
-      const cur = state.quotes.find(q => q.symbol === state.selectedSymbol);
-      if (cur) {
-        document.getElementById('chartSymbolTitle').textContent = cur.symbol;
-        document.getElementById('chartLivePrice').textContent = `${cur.bid} / ${cur.ask}`;
-        document.getElementById('chartSymbolSub').textContent = `${cur.name} • Spread: ${cur.spread}`;
+      const curQ = state.quotes.find(q => q.symbol === state.symbol);
+      if (curQ) {
+        document.getElementById('chartSym').textContent = curQ.symbol;
+        document.getElementById('chartBidAsk').textContent = `${curQ.bid} / ${curQ.ask}`;
+        document.getElementById('chartSubInfo').textContent = `${curQ.name} • Spread: ${curQ.spread} • 24h: ${curQ.low_24h}–${curQ.high_24h}`;
       }
+
+      const sStrip = document.getElementById('strategyStrip');
+      sStrip.innerHTML = state.strategies.map(st => {
+        const act = st.code === state.strategy ? 'active' : '';
+        return `<button type="button" class="strat-pill ${act}" onclick="pickStrategy('${st.code}')">${st.name}</button>`;
+      }).join('');
     }
 
-    window.selectSymbol = async function(sym) {
-      state.selectedSymbol = sym;
-      renderSymbolStrip();
-      await loadCandles(sym, state.timeframe);
+    window.pickSymbol = async function(sym) {
+      state.symbol = sym;
+      renderTickerAndStrategies();
+      await fetchCandles();
     };
 
-    function calcEMA(closes, period) {
-      if (!closes.length) return [];
-      const k = 2 / (period + 1);
-      const out = [closes[0]];
-      for (let i = 1; i < closes.length; i++) {
-        out.push(closes[i] * k + out[i - 1] * (1 - k));
-      }
-      return out;
+    window.pickStrategy = async function(code) {
+      state.strategy = code;
+      renderTickerAndStrategies();
+      try {
+        await api('/api/settings', { method: 'POST', body: JSON.stringify({ selected_strategy: code }) });
+        toast(`🎯 Strategiya: ${code}`);
+      } catch (e) {}
+    };
+
+    function emaArr(vals, p) {
+      if (!vals.length) return [];
+      const k = 2 / (p + 1);
+      const res = [vals[0]];
+      for (let i = 1; i < vals.length; i++) res.push(vals[i] * k + res[i - 1] * (1 - k));
+      return res;
     }
 
-    function drawCandlestickChart() {
-      const canvas = document.getElementById('candleChart');
+    function renderChart() {
+      const canvas = document.getElementById('tvChart');
       if (!canvas || !state.candles.length) return;
-      const rect = canvas.parentElement.getBoundingClientRect();
-      if (rect.width <= 0) return;
+      const box = canvas.parentElement.getBoundingClientRect();
+      if (box.width <= 0) return;
 
       const dpr = window.devicePixelRatio || 1;
-      canvas.width = rect.width * dpr;
-      canvas.height = rect.height * dpr;
+      canvas.width = box.width * dpr;
+      canvas.height = box.height * dpr;
       const ctx = canvas.getContext('2d');
       ctx.scale(dpr, dpr);
 
-      const W = rect.width;
-      const H = rect.height;
+      const W = box.width;
+      const H = box.height;
       ctx.clearRect(0, 0, W, H);
 
-      const data = state.candles.slice(-56);
-      const padRight = 58;
-      const padTop = 14;
-      const padBottom = 18;
-      const plotW = W - padRight - 8;
-      const plotH = H - padTop - padBottom;
+      const bars = state.candles.slice(-58);
+      const padR = 62;
+      const padT = 12;
+      const padB = 34; // Volume strip at bottom
+      const plotW = W - padR - 6;
+      const plotH = H - padT - padB;
 
-      let minP = Math.min(...data.map(c => c.low));
-      let maxP = Math.max(...data.map(c => c.high));
+      let lo = Math.min(...bars.map(b => b.low));
+      let hi = Math.max(...bars.map(b => b.high));
 
-      // Include pending signal SL/TP for active symbol if close to range
-      const activeSig = state.pendingSignals.find(s => s.symbol === state.selectedSymbol);
-      if (activeSig) {
-        minP = Math.min(minP, activeSig.stop_loss, activeSig.take_profit);
-        maxP = Math.max(maxP, activeSig.stop_loss, activeSig.take_profit);
+      const sig = state.pendingSignals.find(s => s.symbol === state.symbol);
+      if (sig) {
+        lo = Math.min(lo, sig.stop_loss, sig.tp1);
+        hi = Math.max(hi, sig.stop_loss, sig.tp1);
       }
+      const span = (hi - lo) || 1;
+      lo -= span * 0.06;
+      hi += span * 0.06;
+      const yOf = p => padT + (1 - (p - lo) / (hi - lo)) * plotH;
 
-      const range = (maxP - minP) || 1;
-      minP -= range * 0.06;
-      maxP += range * 0.06;
-      const yFor = p => padTop + (1 - (p - minP) / (maxP - minP)) * plotH;
+      const curQ = state.quotes.find(q => q.symbol === state.symbol);
+      const digits = curQ ? curQ.digits : 2;
 
-      const quote = state.quotes.find(q => q.symbol === state.selectedSymbol);
-      const digits = quote ? quote.digits : 2;
-
-      // Subtle price grid lines
-      ctx.strokeStyle = 'rgba(255,255,255,0.05)';
-      ctx.fillStyle = '#68738d';
-      ctx.font = '10px JetBrains Mono';
-      ctx.lineWidth = 1;
+      // Grid
+      ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+      ctx.fillStyle = '#6c7584';
+      ctx.font = '9.5px JetBrains Mono';
       for (let i = 0; i <= 4; i++) {
-        const val = minP + ((maxP - minP) * i) / 4;
-        const y = yFor(val);
+        const v = lo + ((hi - lo) * i) / 4;
+        const y = yOf(v);
         ctx.beginPath();
-        ctx.moveTo(6, y);
+        ctx.moveTo(4, y);
         ctx.lineTo(plotW, y);
         ctx.stroke();
-        ctx.fillText(val.toFixed(digits), plotW + 5, y + 3);
+        ctx.fillText(v.toFixed(digits), plotW + 5, y + 3);
       }
 
-      const stepX = plotW / data.length;
-      const bodyW = Math.max(3, stepX * 0.62);
+      const step = plotW / bars.length;
+      const bw = Math.max(2.8, step * 0.64);
+      const maxVol = Math.max(...bars.map(b => b.volume || 1), 1);
 
-      // EMA 20 & EMA 50 lines
-      const closes = data.map(c => c.close);
-      const ema20 = calcEMA(closes, 20);
-      const ema50 = calcEMA(closes, 50);
-
-      const drawLine = (arr, color) => {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1.4;
+      // EMA 20 & EMA 50
+      const closes = bars.map(b => b.close);
+      const e20 = emaArr(closes, 20);
+      const e50 = emaArr(closes, 50);
+      const drawCurve = (arr, col) => {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.3;
         ctx.beginPath();
-        arr.forEach((v, idx) => {
-          const x = 6 + idx * stepX + stepX / 2;
-          const y = yFor(v);
-          if (idx === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
+        arr.forEach((val, i) => {
+          const x = 4 + i * step + step / 2;
+          const y = yOf(val);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
         });
         ctx.stroke();
       };
-      drawLine(ema50, 'rgba(110, 150, 255, 0.55)');
-      drawLine(ema20, 'rgba(212, 175, 106, 0.85)');
+      drawCurve(e50, 'rgba(88, 138, 255, 0.55)');
+      drawCurve(e20, 'rgba(240, 185, 11, 0.9)');
 
-      // Candles
-      data.forEach((c, idx) => {
-        const xCenter = 6 + idx * stepX + stepX / 2;
-        const isBull = c.close >= c.open;
-        const color = isBull ? '#1fc77e' : '#f05454';
+      // Candlesticks + Volume histogram
+      bars.forEach((b, i) => {
+        const xc = 4 + i * step + step / 2;
+        const bull = b.close >= b.open;
+        const col = bull ? '#0ecb81' : '#f6465d';
 
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.15;
         ctx.beginPath();
-        ctx.moveTo(xCenter, yFor(c.high));
-        ctx.lineTo(xCenter, yFor(c.low));
+        ctx.moveTo(xc, yOf(b.high));
+        ctx.lineTo(xc, yOf(b.low));
         ctx.stroke();
 
-        const yOpen = yFor(c.open);
-        const yClose = yFor(c.close);
-        const top = Math.min(yOpen, yClose);
-        const h = Math.max(1.8, Math.abs(yClose - yOpen));
-        ctx.fillStyle = color;
-        ctx.fillRect(xCenter - bodyW / 2, top, bodyW, h);
+        const yo = yOf(b.open);
+        const yc = yOf(b.close);
+        ctx.fillStyle = col;
+        ctx.fillRect(xc - bw / 2, Math.min(yo, yc), bw, Math.max(1.6, Math.abs(yc - yo)));
+
+        // Volume bar
+        const vh = ((b.volume || 1) / maxVol) * 22;
+        ctx.fillStyle = bull ? 'rgba(14,203,129,0.25)' : 'rgba(246,70,93,0.25)';
+        ctx.fillRect(xc - bw / 2, H - vh - 2, bw, vh);
       });
 
-      // Draw Active Pending Signal Entry / SL / TP overlay lines
-      if (activeSig) {
-        const drawLevel = (price, color, label) => {
-          const y = yFor(price);
-          ctx.save();
-          ctx.setLineDash([4, 4]);
-          ctx.strokeStyle = color;
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.moveTo(6, y);
-          ctx.lineTo(plotW, y);
-          ctx.stroke();
-          ctx.fillStyle = color;
-          ctx.font = 'bold 9.5px JetBrains Mono';
-          ctx.fillText(`${label} ${price.toFixed(digits)}`, 10, y - 4);
-          ctx.restore();
-        };
-        drawLevel(activeSig.take_profit, '#1fc77e', 'TP');
-        drawLevel(activeSig.entry_price, '#f2d59b', activeSig.side);
-        drawLevel(activeSig.stop_loss, '#f05454', 'SL');
+      // Live price dashed line
+      if (curQ) {
+        const yLive = yOf(curQ.bid);
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = '#fcd535';
+        ctx.beginPath();
+        ctx.moveTo(4, yLive);
+        ctx.lineTo(plotW, yLive);
+        ctx.stroke();
+        ctx.restore();
       }
     }
 
-    function renderPendingSignals() {
+    function renderSignals() {
       const list = state.pendingSignals;
-      document.getElementById('pendingCountBadge').textContent = `${list.length} ta`;
-      const navBadge = document.getElementById('navBadgeSignals');
-      navBadge.style.display = list.length > 0 ? 'flex' : 'none';
-      navBadge.textContent = list.length;
+      document.getElementById('sigCountPill').textContent = `${list.length} ta`;
+      const b = document.getElementById('badgeSignals');
+      b.style.display = list.length ? 'flex' : 'none';
+      b.textContent = list.length;
 
-      const container = document.getElementById('pendingSignalsList');
+      const wrap = document.getElementById('signalsContainer');
       if (!list.length) {
-        container.innerHTML = `<div class="glass-card empty-box">Hozircha tasdiq kutayotgan signal yo'q.<br/>Yuqoridagi <b>«⚡ AI Skaner»</b> tugmasini bosing.</div>`;
+        wrap.innerHTML = `<div class="panel-card empty-state">Tasdiq kutayotgan signal yo'q.<br/>Yuqoridagi <b>«⚡ AI Skaner»</b> tugmasini bosing.</div>`;
         return;
       }
 
-      container.innerHTML = list.map(s => {
+      wrap.innerHTML = list.map(s => {
         const ind = s.indicators || {};
+        const confs = (s.confirmations || []).join(' • ');
         return `
-          <article class="signal-card" id="sigCard_${s.id}">
-            <div class="sig-top">
-              <div class="sig-pair">
-                <span onclick="selectSymbol('${s.symbol}')" style="cursor:pointer;">${s.symbol}</span>
-                <span class="side-tag side-${s.side}">${s.side}</span>
-                <span style="font-size:11px; color:var(--text-muted); font-weight:500;">${s.timeframe}</span>
+          <article class="sig-card">
+            <div class="sig-head">
+              <div class="sig-sym">
+                <span>📊 ${s.symbol}</span>
+                <span class="dir-badge dir-${s.side}">${s.side}</span>
+                <span style="font-size:11px; color:var(--text-sub); font-weight:600;">${s.timeframe}</span>
               </div>
-              <span class="conf-badge">AI ${s.confidence}% • 1:${s.risk_reward}</span>
+              <span class="strength-pill">🔥 ${s.confidence}% • 1:${s.risk_reward}</span>
             </div>
 
-            <div class="sig-levels">
-              <div class="lvl-box">
-                <span>Kirish (Entry)</span>
-                <strong>${s.entry_price}</strong>
+            <div class="levels-grid">
+              <div>🎯 Entry: <b>${s.entry_price}</b></div>
+              <div>🛑 Stop Loss: <b class="dn">${s.stop_loss}</b></div>
+              <div>📈 Trend: <b>${(s.trend || '').split(' ')[0]}</b></div>
+              <div>📉 Risk: <b>${s.risk_level || '1%'}</b></div>
+            </div>
+
+            <div class="tp-grid">
+              <div class="tp-cell">
+                <span>✅ TP 1 (1.5R)</span>
+                <strong>${s.tp1 ?? s.take_profit}</strong>
               </div>
-              <div class="lvl-box">
-                <span>Stop Loss</span>
-                <strong style="color: var(--sell-red);">${s.stop_loss}</strong>
+              <div class="tp-cell" style="border-color: var(--amber);">
+                <span>✅ TP 2 (Asosiy)</span>
+                <strong>${s.tp2 ?? s.take_profit}</strong>
               </div>
-              <div class="lvl-box">
-                <span>Take Profit</span>
-                <strong style="color: var(--buy-green);">${s.take_profit}</strong>
+              <div class="tp-cell">
+                <span>✅ TP 3 (3.8R)</span>
+                <strong>${s.tp3 ?? s.take_profit}</strong>
               </div>
             </div>
 
-            <p class="sig-reason">🧠 ${s.reasoning} <span style="color:var(--gold-primary);">[RSI: ${ind.rsi14 ?? '-'} • ${ind.smc_zone ?? 'SMC'}]</span></p>
-
-            <div class="sig-lot-row">
-              <label for="lotInput_${s.id}">MT5 Lot hajmi (Risk asosida):</label>
-              <input id="lotInput_${s.id}" type="number" step="0.01" min="0.01" max="50" value="${s.lot_size}" class="lot-input" />
+            <div class="sig-meta-list">
+              <div>🧠 <b>Analysis:</b> ${s.reasoning}</div>
+              <div style="margin-top:4px;">📋 <b>Confirmation (${s.strategy}):</b> ${confs}</div>
             </div>
 
-            <div class="sig-btns">
-              <button class="liquid-btn liquid-btn-buy" onclick="confirmSignal(${s.id})">
-                ✅ Tasdiqlash (MT5 da ochish)
-              </button>
-              <button class="liquid-btn liquid-btn-sell" onclick="rejectSignal(${s.id})">
-                ❌ Rad etish
-              </button>
+            <div class="disclaimer-line">
+              ⚠ <b>Disclaimer:</b> ${ind.disclaimer || '100% kafolat yo`q. Ehtimollik va 1% risk asosida ishlang.'}
+            </div>
+
+            <div class="exec-controls">
+              <div class="ctrl-box">
+                <span>Lot:</span>
+                <input id="lot_${s.id}" type="number" step="0.01" min="0.01" max="50" value="${s.lot_size}" class="ctrl-input" />
+              </div>
+              <div class="ctrl-box">
+                <span>Nishon:</span>
+                <select id="tpSel_${s.id}" class="ctrl-input" style="width:80px;">
+                  <option value="1">TP 1</option>
+                  <option value="2" selected>TP 2</option>
+                  <option value="3">TP 3</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="action-split">
+              <button class="btn btn-long" onclick="confirmSig(${s.id})">✅ Tasdiqlash • Ochish</button>
+              <button class="btn btn-short" onclick="rejectSig(${s.id})">❌ Rad etish</button>
             </div>
           </article>
         `;
       }).join('');
     }
 
-    function renderPositions() {
+    function renderTradesAndJournal() {
       const open = state.openPositions;
       const closed = state.closedPositions;
 
-      document.getElementById('openCountBadge').textContent = `${open.length} ta`;
-      const posBadge = document.getElementById('navBadgePositions');
-      posBadge.style.display = open.length > 0 ? 'flex' : 'none';
-      posBadge.textContent = open.length;
+      document.getElementById('subOpenCnt').textContent = open.length;
+      const bt = document.getElementById('badgeTrades');
+      bt.style.display = open.length ? 'flex' : 'none';
+      bt.textContent = open.length;
 
-      const openWrap = document.getElementById('openPositionsList');
+      const openBox = document.getElementById('openTradesContainer');
       if (!open.length) {
-        openWrap.innerHTML = `<div class="glass-card empty-box">Ochiq MT5 bitimlari yo'q. Signallar bo'limidan tasdiqlab ochishingiz mumkin.</div>`;
+        openBox.innerHTML = `<div class="panel-card empty-state">Hozirda ochiq bitimlar yo'q.</div>`;
       } else {
-        openWrap.innerHTML = open.map(p => {
-          const pnlCls = p.pnl >= 0 ? 'pnl-pos' : 'pnl-neg';
+        openBox.innerHTML = open.map(p => {
+          const cls = p.pnl >= 0 ? 'up' : 'dn';
           return `
-            <div class="pos-card">
-              <div class="pos-head">
-                <div style="display:flex; align-items:center; gap:8px;">
-                  <strong>#${p.ticket} ${p.symbol}</strong>
-                  <span class="side-tag side-${p.side}">${p.side} ${p.lot_size} lot</span>
+            <div class="sig-card">
+              <div class="sig-head">
+                <div class="sig-sym">
+                  <span>#${p.ticket} ${p.symbol}</span>
+                  <span class="dir-badge dir-${p.side}">${p.side} ${p.lot_size}</span>
                 </div>
-                <div class="pos-pnl ${pnlCls}">${fmtUsd(p.pnl, true)}</div>
+                <strong class="${cls}" style="font-family:var(--font-mono); font-size:15px;">${money(p.pnl, true)}</strong>
               </div>
-              <div class="pos-meta">
+              <div class="levels-grid">
                 <div>Kirish: <b>${p.open_price}</b></div>
-                <div>Joriy: <b>${p.current_price}</b></div>
-                <div>SL: <span style="color:var(--sell-red);">${p.stop_loss}</span></div>
-                <div>TP: <span style="color:var(--buy-green);">${p.take_profit}</span></div>
+                <div>Jonli Spot: <b>${p.current_price}</b></div>
+                <div>🛑 SL: <b class="dn">${p.stop_loss}</b></div>
+                <div>✅ TP: <b class="up">${p.take_profit}</b></div>
               </div>
-              <div class="sig-btns">
-                <button class="liquid-btn" onclick="moveBreakeven(${p.ticket})">🛡 Bez-ubitok (SL=Entry)</button>
-                <button class="liquid-btn liquid-btn-sell" onclick="closePosition(${p.ticket})">🔴 Yopish</button>
+              <div class="action-split">
+                <button class="btn" onclick="breakevenPos(${p.ticket})">🛡 Breakeven (SL=Entry)</button>
+                <button class="btn btn-short" onclick="closePos(${p.ticket})">🔴 Bitimni Yopish</button>
               </div>
             </div>
           `;
         }).join('');
       }
 
-      const closedWrap = document.getElementById('closedPositionsList');
+      const histBox = document.getElementById('historyTradesContainer');
       if (!closed.length) {
-        closedWrap.innerHTML = `<div class="glass-card empty-box">Hozircha yopilgan bitimlar tarixi bo'sh.</div>`;
+        histBox.innerHTML = `<div class="panel-card empty-state">Savdo tarixi hozircha bo'sh.</div>`;
       } else {
-        closedWrap.innerHTML = closed.slice(0, 12).map(p => {
-          const pnlCls = p.pnl >= 0 ? 'pnl-pos' : 'pnl-neg';
+        histBox.innerHTML = closed.map(p => {
+          const cls = p.pnl >= 0 ? 'up' : 'dn';
           return `
-            <div class="pos-card" style="opacity: 0.88;">
-              <div class="pos-head">
-                <div>
-                  <strong>#${p.ticket} ${p.symbol}</strong>
-                  <span class="side-tag side-${p.side}" style="margin-left:6px;">${p.side} ${p.lot_size}</span>
-                </div>
-                <div class="pos-pnl ${pnlCls}">${fmtUsd(p.pnl, true)}</div>
+            <div class="panel-card" style="padding:11px 13px; margin-bottom:8px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                <strong>#${p.ticket} ${p.symbol} <span class="dir-badge dir-${p.side}">${p.side} ${p.lot_size}</span></strong>
+                <strong class="${cls}" style="font-family:var(--font-mono);">${money(p.pnl, true)}</strong>
               </div>
-              <div style="font-size:11.5px; color:var(--text-secondary); font-family:var(--font-mono);">
-                ${p.open_price} → ${p.close_price} • Sabab: ${p.close_reason || 'MANUAL'}
+              <div style="font-size:11px; color:var(--text-sub); font-family:var(--font-mono);">
+                ${p.open_price} → ${p.close_price} • ${p.close_reason || 'MANUAL'} • ${(p.closed_at || '').slice(0, 16).replace('T', ' ')}
               </div>
             </div>
           `;
         }).join('');
       }
+
+      const jBox = document.getElementById('journalListContainer');
+      jBox.innerHTML = state.journal.length
+        ? state.journal.map(j => `
+            <div class="panel-card" style="padding:11px 13px; margin-bottom:8px;">
+              <div style="display:flex; justify-content:space-between; font-size:11.5px; margin-bottom:4px;">
+                <strong style="color:var(--amber-light);">${j.symbol} • ${j.emotion}</strong>
+                <span style="color:var(--text-dim); font-family:var(--font-mono);">${(j.created_at || '').slice(0, 10)}</span>
+              </div>
+              <div style="font-size:12.5px; color:var(--text-main);">${j.note}</div>
+            </div>
+          `).join('')
+        : `<div class="panel-card empty-state">Jurnal qaydlari yo'q.</div>`;
     }
 
-    window.confirmSignal = async function(signalId) {
-      const lotEl = document.getElementById(`lotInput_${signalId}`);
-      const lotVal = lotEl ? parseFloat(lotEl.value) : null;
+    window.confirmSig = async function(id) {
+      const lot = parseFloat(document.getElementById(`lot_${id}`).value);
+      const tpTarget = parseInt(document.getElementById(`tpSel_${id}`).value, 10);
       try {
-        const res = await apiCall(`/api/signals/${signalId}/confirm`, {
+        const r = await api(`/api/signals/${id}/confirm`, {
           method: 'POST',
-          body: JSON.stringify({ lot_size: lotVal }),
+          body: JSON.stringify({ lot_size: lot, tp_target: tpTarget }),
         });
-        showToast(`✅ #${res.position.ticket} ${res.position.symbol} (${res.position.side}) ochildi!`);
-        await refreshDashboard();
-      } catch (err) {
-        showToast(`⚠️ ${err.message}`);
+        toast(`✅ #${r.position.ticket} ${r.position.symbol} ochildi!`);
+        await syncDashboard();
+      } catch (e) {
+        toast(`⚠️ ${e.message}`);
       }
     };
 
-    window.rejectSignal = async function(signalId) {
+    window.rejectSig = async function(id) {
       try {
-        await apiCall(`/api/signals/${signalId}/reject`, { method: 'POST' });
-        showToast('Signal rad etildi');
-        await refreshDashboard();
-      } catch (err) {
-        showToast(`⚠️ ${err.message}`);
+        await api(`/api/signals/${id}/reject`, { method: 'POST' });
+        toast('Signal rad etildi');
+        await syncDashboard();
+      } catch (e) {
+        toast(`⚠️ ${e.message}`);
       }
     };
 
-    window.closePosition = async function(ticket) {
+    window.closePos = async function(ticket) {
       try {
-        const res = await apiCall(`/api/positions/${ticket}/close`, { method: 'POST' });
-        showToast(`🔒 Bitim #${ticket} yopildi (${fmtUsd(res.position.pnl, true)})`);
-        await refreshDashboard();
-      } catch (err) {
-        showToast(`⚠️ ${err.message}`);
+        const r = await api(`/api/positions/${ticket}/close`, { method: 'POST' });
+        toast(`🔒 #${ticket} yopildi (${money(r.position.pnl, true)})`);
+        await syncDashboard();
+      } catch (e) {
+        toast(`⚠️ ${e.message}`);
       }
     };
 
-    window.moveBreakeven = async function(ticket) {
+    window.breakevenPos = async function(ticket) {
       try {
-        await apiCall(`/api/positions/${ticket}/be`, { method: 'POST' });
-        showToast(`🛡 #${ticket} Stop Loss kirish narxiga (Breakeven) ko'chirildi`);
-        await refreshDashboard();
-      } catch (err) {
-        showToast(`⚠️ ${err.message}`);
+        await api(`/api/positions/${ticket}/be`, { method: 'POST' });
+        toast(`🛡 #${ticket} Breakeven (Bez-ubitok) ga o'tkazildi!`);
+        await syncDashboard();
+      } catch (e) {
+        toast(`⚠️ ${e.message}`);
       }
     };
 
-    async function loadCandles(symbol, tf) {
+    async function fetchCandles() {
       try {
-        const data = await apiCall(`/api/candles/${symbol}?timeframe=${tf}&limit=70`);
-        state.candles = data.candles || [];
-        drawCandlestickChart();
+        const d = await api(`/api/candles/${state.symbol}?timeframe=${state.timeframe}&limit=75`);
+        state.candles = d.candles || [];
+        renderChart();
+      } catch (e) {}
+    }
+
+    async function syncDashboard(firstLoad = false) {
+      try {
+        const d = await api('/api/dashboard');
+        state.profile = d.profile;
+        state.account = d.account;
+        state.quotes = d.quotes || [];
+        state.strategies = d.strategies || [];
+        state.pendingSignals = d.pending_signals || [];
+        state.openPositions = d.open_positions || [];
+        state.closedPositions = d.closed_positions || [];
+        state.journal = d.journal || [];
+
+        renderWalletAndProfile(firstLoad);
+        renderTickerAndStrategies();
+        renderSignals();
+        renderTradesAndJournal();
+        renderChart();
       } catch (e) {
         console.error(e);
       }
     }
 
-    async function refreshDashboard(populateSettings = false) {
-      try {
-        const data = await apiCall('/api/dashboard');
-        state.account = data.account;
-        state.quotes = data.quotes || [];
-        state.pendingSignals = data.pending_signals || [];
-        state.openPositions = data.open_positions || [];
-        state.closedPositions = data.closed_positions || [];
-        state.settings = data.settings;
-
-        renderAccount();
-        renderSymbolStrip();
-        renderPendingSignals();
-        renderPositions();
-        drawCandlestickChart();
-
-        if (data.settings) {
-          const badge = document.getElementById('connectedMt5Badge');
-          if (data.settings.mt5_login && data.settings.broker_mode === 'metaapi') {
-            badge.textContent = `✅ ${data.settings.mt5_login} (${data.settings.mt5_server})`;
-          } else {
-            badge.textContent = 'Ichki Simulyator';
-          }
-        }
-
-        if (populateSettings && data.settings) {
-          document.getElementById('cfgBrokerMode').value = data.settings.broker_mode;
-          document.getElementById('cfgRiskPercent').value = data.settings.risk_percent;
-          document.getElementById('cfgMinConf').value = data.settings.min_confidence;
-          document.getElementById('cfgMetaAccId').value = data.settings.metaapi_account_id || '';
-          document.getElementById('cfgBridgeUrl').value = data.settings.mt5_bridge_url || '';
-          if (data.settings.mt5_login) {
-            document.getElementById('mt5LoginInput').value = data.settings.mt5_login;
-          }
-          if (data.settings.mt5_server) {
-            document.getElementById('mt5ServerInput').value = data.settings.mt5_server;
-          }
-          if (typeof data.settings.mt5_symbol_suffix === 'string') {
-            document.getElementById('mt5SuffixSelect').value = data.settings.mt5_symbol_suffix;
-          }
-          document.getElementById('cfgBrokerMode').dispatchEvent(new Event('change'));
-        }
-      } catch (e) {
-        console.error('Dashboard refresh error:', e);
-      }
-    }
-
-    // Scan buttons
-    document.getElementById('btnAnalyzeCurrent').addEventListener('click', async (e) => {
+    // Generate Signal for Active Symbol + Strategy
+    document.getElementById('btnGeneratePairSignal').addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
-      btn.textContent = `⏳ ${state.selectedSymbol} tahlil qilinmoqda...`;
+      btn.textContent = `⏳ ${state.symbol} (${state.strategy}) tahlil qilinmoqda...`;
       try {
-        await apiCall('/api/signals/scan', {
+        await api('/api/signals/scan', {
           method: 'POST',
-          body: JSON.stringify({ symbol: state.selectedSymbol, timeframe: state.timeframe }),
+          body: JSON.stringify({ symbol: state.symbol, timeframe: state.timeframe, strategy: state.strategy }),
         });
-        showToast(`🤖 ${state.selectedSymbol} uchun yangi AI signal tayyor!`);
-        await refreshDashboard();
+        await syncDashboard();
+        document.querySelector('[data-page="pageSignals"]').click();
+        toast(`⚡ ${state.symbol} bo'yicha yangi QARA AI signal tayyor!`);
       } catch (err) {
-        showToast(`⚠️ ${err.message}`);
+        toast(`⚠️ ${err.message}`);
       } finally {
         btn.disabled = false;
-        btn.textContent = `🧠 Shu grafik bo'yicha AI Signal olish`;
+        btn.textContent = `🧠 Tanlangan Strategiya bo'yicha Signal Yaratish`;
       }
     });
 
-    document.getElementById('btnQuickScanAll').addEventListener('click', async (e) => {
+    document.getElementById('btnScanAll').addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
-      btn.textContent = '⏳ Skaner...';
+      btn.textContent = '⏳...';
       try {
-        const res = await apiCall('/api/signals/scan', {
+        const r = await api('/api/signals/scan', {
           method: 'POST',
-          body: JSON.stringify({ timeframe: state.timeframe }),
+          body: JSON.stringify({ timeframe: state.timeframe, strategy: state.strategy }),
         });
-        showToast(`⚡ ${res.count} ta instrument uchun AI signallar yangilandi!`);
-        await refreshDashboard();
+        await syncDashboard();
+        document.querySelector('[data-page="pageSignals"]').click();
+        toast(`⚡ ${r.count} ta instrument uchun signallar yangilandi!`);
       } catch (err) {
-        showToast(`⚠️ ${err.message}`);
+        toast(`⚠️ ${err.message}`);
       } finally {
         btn.disabled = false;
         btn.textContent = '⚡ AI Skaner';
       }
     });
 
+    // Risk Calculator
+    document.getElementById('btnCalcRisk').addEventListener('click', async () => {
+      try {
+        const bal = parseFloat(document.getElementById('calcBal').value || '1000');
+        const rPct = parseFloat(document.getElementById('calcRisk').value || '1.0');
+        const r = await api('/api/risk/calc', {
+          method: 'POST',
+          body: JSON.stringify({ balance: bal, risk_percent: rPct }),
+        });
+        const p = r.plan;
+        document.getElementById('calcResultBox').innerHTML =
+          `1% Tavsiya: <b class="up">$${p.recommended_risk_usd}</b> | Max (2%): <b>$${p.max_trade_risk_usd}</b> | Kunlik stop: <b class="dn">-$${p.max_daily_drawdown_usd}</b><br/>` +
+          `Tavsiya Lot: XAUUSD=<b>${p.sample_lots.XAUUSD_30pips}</b> • EURUSD=<b>${p.sample_lots.EURUSD_20pips}</b> • BTCUSD=<b>${p.sample_lots.BTCUSD_400pts}</b>`;
+      } catch (e) {
+        toast(`⚠️ ${e.message}`);
+      }
+    });
+
+    // Journal Submit
+    document.getElementById('journalForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/journal', {
+          method: 'POST',
+          body: JSON.stringify({
+            symbol: document.getElementById('jSym').value,
+            emotion: document.getElementById('jEmotion').value,
+            note: document.getElementById('jNote').value,
+          }),
+        });
+        document.getElementById('jNote').value = '';
+        toast('📓 Jurnalga saqlandi!');
+        await syncDashboard();
+      } catch (err) {
+        toast(`⚠️ ${err.message}`);
+      }
+    });
+
     // AI Chat
+    async function sendChat(text) {
+      const feed = document.getElementById('chatFeed');
+      feed.insertAdjacentHTML('beforeend', `<div class="bubble bubble-user">${text.replace(/</g, '&lt;')}</div>`);
+      feed.scrollTop = feed.scrollHeight;
+      try {
+        const r = await api('/api/chat', { method: 'POST', body: JSON.stringify({ message: text }) });
+        const clean = r.reply.replace(/\*\*(.*?)\*\*/g, '$1').replace(/`(.*?)`/g, '$1');
+        feed.insertAdjacentHTML('beforeend', `<div class="bubble bubble-ai">${clean}</div>`);
+        feed.scrollTop = feed.scrollHeight;
+      } catch (err) {
+        toast(`⚠️ ${err.message}`);
+      }
+    }
+
+    window.quickAsk = function(q) {
+      sendChat(q);
+    };
+
     document.getElementById('chatForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const input = document.getElementById('chatInput');
-      const text = input.value.trim();
-      if (!text) return;
-
-      const wrap = document.getElementById('chatMessages');
-      wrap.insertAdjacentHTML('beforeend', `<div class="msg-bubble msg-user">${text.replace(/</g, '&lt;')}</div>`);
-      input.value = '';
-      wrap.scrollTop = wrap.scrollHeight;
-
-      try {
-        const res = await apiCall('/api/chat', {
-          method: 'POST',
-          body: JSON.stringify({ message: text }),
-        });
-        const cleanReply = res.reply.replace(/\*\*(.*?)\*\*/g, '$1').replace(/`(.*?)`/g, '$1');
-        wrap.insertAdjacentHTML('beforeend', `<div class="msg-bubble msg-ai">${cleanReply}</div>`);
-        wrap.scrollTop = wrap.scrollHeight;
-      } catch (err) {
-        showToast(`⚠️ ${err.message}`);
-      }
+      const inp = document.getElementById('chatMsgInput');
+      const txt = inp.value.trim();
+      if (!txt) return;
+      inp.value = '';
+      await sendChat(txt);
     });
 
-    // Direct Exness / MT5 Demo & Real Connect Form
-    document.getElementById('exnessConnectForm').addEventListener('submit', async (e) => {
+    // MT5 / Exness Connect
+    document.getElementById('mt5ConnectForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const btn = document.getElementById('btnConnectExness');
+      const btn = document.getElementById('btnMt5Connect');
       btn.disabled = true;
-      btn.textContent = '⏳ MT5 serveriga ulanilmoqda...';
+      btn.textContent = '🔐 TLS orqali MT5 serverga ulanilmoqda...';
       try {
         const payload = {
-          login: document.getElementById('mt5LoginInput').value.trim(),
-          password: document.getElementById('mt5PasswordInput').value,
-          server: document.getElementById('mt5ServerInput').value.trim(),
-          symbol_suffix: document.getElementById('mt5SuffixSelect').value,
-          account_name: `Exness ${document.getElementById('mt5LoginInput').value.trim()}`,
+          login: document.getElementById('inMt5Login').value.trim(),
+          password: document.getElementById('inMt5Pass').value,
+          server: document.getElementById('inMt5Server').value.trim(),
+          symbol_suffix: document.getElementById('inMt5Suffix').value,
         };
-        const tok = document.getElementById('mt5MetaTokenQuick').value.trim();
+        const tok = document.getElementById('inMetaToken').value.trim();
         if (tok) payload.metaapi_token = tok;
-
-        const res = await apiCall('/api/mt5/connect', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        });
-        document.getElementById('mt5PasswordInput').value = '';
-        showToast(`✅ ${res.server} (${res.login}) muvaffaqiyatli ulandi!`);
-        await refreshDashboard(true);
+        const r = await api('/api/mt5/connect', { method: 'POST', body: JSON.stringify(payload) });
+        document.getElementById('inMt5Pass').value = '';
+        document.getElementById('inMetaToken').value = '';
+        toast(`✅ ${r.server} (${r.login}) xavfsiz ulandi!`);
+        await syncDashboard(true);
       } catch (err) {
-        showToast(`⚠️ ${err.message}`);
+        toast(`⚠️ ${err.message}`);
       } finally {
         btn.disabled = false;
-        btn.textContent = '🔗 Exness / MT5 Hisobni Ulash';
+        btn.textContent = '🔐 Xavfsiz Ulash va Faollashtirish';
       }
     });
 
-    // Settings Save & Demo Reset
-    document.getElementById('settingsForm').addEventListener('submit', async (e) => {
+    // Save Preferences
+    document.getElementById('prefsForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const payload = {
-        broker_mode: document.getElementById('cfgBrokerMode').value,
-        risk_percent: parseFloat(document.getElementById('cfgRiskPercent').value),
-        min_confidence: parseInt(document.getElementById('cfgMinConf').value, 10),
-        mt5_bridge_url: document.getElementById('cfgBridgeUrl').value.trim(),
-        mt5_symbol_suffix: document.getElementById('mt5SuffixSelect').value,
-      };
-      const metaToken = document.getElementById('cfgMetaToken').value.trim();
-      const metaAcc = document.getElementById('cfgMetaAccId').value.trim();
-      const bridgeSec = document.getElementById('cfgBridgeSecret').value.trim();
-      if (metaToken) payload.metaapi_token = metaToken;
-      if (metaAcc) payload.metaapi_account_id = metaAcc;
-      if (bridgeSec) payload.mt5_bridge_secret = bridgeSec;
-
       try {
-        await apiCall('/api/settings', { method: 'POST', body: JSON.stringify(payload) });
-        showToast('✅ Sozlamalar muvaffaqiyatli saqlandi!');
-        await refreshDashboard(true);
+        await api('/api/settings', {
+          method: 'POST',
+          body: JSON.stringify({
+            broker_mode: document.getElementById('prefBrokerMode').value,
+            risk_percent: parseFloat(document.getElementById('prefRiskPct').value),
+            max_daily_risk_percent: parseFloat(document.getElementById('prefMaxDaily').value),
+            default_timeframe: document.getElementById('prefTf').value,
+            language: document.getElementById('prefLang').value,
+          }),
+        });
+        toast('✅ Sozlamalar saqlandi!');
+        await syncDashboard(true);
       } catch (err) {
-        showToast(`⚠️ ${err.message}`);
+        toast(`⚠️ ${err.message}`);
       }
     });
 
-    document.getElementById('btnResetDemo').addEventListener('click', async () => {
+    document.getElementById('btnResetSim').addEventListener('click', async () => {
       try {
-        await apiCall('/api/demo/reset', { method: 'POST' });
-        showToast('🔄 Demo balans $10,000.00 holatiga tiklandi');
-        await refreshDashboard();
+        await api('/api/demo/reset', { method: 'POST' });
+        toast('🔄 Shaxsiy Demo balans $10,000 ga tiklandi');
+        await syncDashboard(true);
       } catch (err) {
-        showToast(`⚠️ ${err.message}`);
+        toast(`⚠️ ${err.message}`);
       }
     });
 
-    window.addEventListener('resize', drawCandlestickChart);
+    document.getElementById('btnLoadAdmin').addEventListener('click', async () => {
+      try {
+        const d = await api('/api/admin/overview');
+        document.getElementById('adminUsersBox').innerHTML =
+          `Jami foydalanuvchilar: <b>${d.users.length} ta</b><br/>` +
+          d.users.slice(0, 15).map(u => `• ID ${u.telegram_id} (@${u.username || '-'}) [${u.broker_mode}] PnL: $${u.stats.realized_pnl}`).join('<br/>');
+      } catch (err) {
+        toast(`⚠️ ${err.message}`);
+      }
+    });
 
-    // Init
+    window.addEventListener('resize', renderChart);
+
     (async () => {
-      await refreshDashboard(true);
-      await loadCandles(state.selectedSymbol, state.timeframe);
-      setInterval(() => refreshDashboard(false), 3500);
+      await syncDashboard(true);
+      await fetchCandles();
+      document.getElementById('btnCalcRisk').click();
+      setInterval(() => syncDashboard(false), 3000);
     })();
   </script>
 </body>

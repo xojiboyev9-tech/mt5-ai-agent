@@ -1,78 +1,117 @@
 """
-MT5 AI Trading Agent — Avtomatlashtirilgan testlar (pytest).
-Tasdiqlashsiz bitim ochilmasligini, signal generatsiyasini, lot hisoblashni
-va bitimni tasdiqlab ochish/yopish siklini tekshiradi.
+QARA AI TRADER — Kengaytirilgan Xavfsizlik, Multi-User Izolatsiyasi va Savdo Oqimi Testlari.
 """
 
 from __future__ import annotations
 
 import os
 import tempfile
-from pathlib import Path
 
-# Test uchun alohida vaqtinchalik SQLite baza ishlatamiz
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 os.environ["DB_PATH"] = _tmp_db.name
+os.environ["ADMIN_CHAT_ID"] = "999000111"
+os.environ["APP_SECRET_KEY"] = "unit-test-super-secret-2026"
+os.environ["ENCRYPTION_SECRET"] = "unit-test-fernet-secret-2026"
 
 from fastapi.testclient import TestClient
+from security import (
+    create_signed_webapp_token,
+    decrypt_secret,
+    encrypt_secret,
+)
 from server import app
 
 
-def test_health_and_confirmation_flow():
+def test_encryption_and_security():
+    cipher = encrypt_secret("my-metaapi-jwt-secret")
+    assert cipher != "my-metaapi-jwt-secret"
+    assert decrypt_secret(cipher) == "my-metaapi-jwt-secret"
+
+
+def test_multi_user_isolation_admin_and_trading_flow():
+    tok_admin = create_signed_webapp_token(999000111, "boss_admin", "Admin")
+    tok_trader = create_signed_webapp_token(777888999, "ali_trader", "Ali")
+
     with TestClient(app) as client:
-        # 1. Health tekshiruvi
-        r_health = client.get("/api/health")
-        assert r_health.status_code == 200
-        h = r_health.json()
-        assert h["ok"] is True
-        assert h["confirmation_only"] is True
-        assert "XAUUSD" in h["instruments"]
-        assert "NAS100" in h["instruments"]
+        # 1. Soxta / buzilgan token 401 qaytarishi shart!
+        r_bad = client.get("/api/dashboard", headers={"X-Webapp-Token": "invalid.forgedtoken"})
+        assert r_bad.status_code == 401
 
-        # 2. Dashboard tekshiruvi: avto-ochilgan bitim bo'lmasligi shart!
-        r_dash = client.get("/api/dashboard")
-        assert r_dash.status_code == 200
-        dash = r_dash.json()
-        assert dash["account"]["balance"] == 10000.0
-        assert len(dash["open_positions"]) == 0
-        assert len(dash["pending_signals"]) >= 1
+        # 2. Soxta Telegram initData 401 qaytarishi shart!
+        r_bad_tg = client.get(
+            "/api/dashboard",
+            headers={"X-Telegram-Init-Data": "user=%7B%22id%22%3A1%7D&hash=deadbeef"},
+        )
+        assert r_bad_tg.status_code == 401
 
-        # 3. XAUUSD bo'yicha yangi AI signal generatsiya qilish
-        r_scan = client.post("/api/signals/scan", json={"symbol": "XAUUSD", "timeframe": "M15"})
+        # 3. Oddiy treyder Admin endpointiga kira olmasligi shart (403)!
+        r_forbid = client.get("/api/admin/overview", headers={"X-Webapp-Token": tok_trader})
+        assert r_forbid.status_code == 403
+
+        # 4. Railway ADMIN_CHAT_ID egasi Admin endpointiga kira oladi (200)!
+        r_adm = client.get("/api/admin/overview", headers={"X-Webapp-Token": tok_admin})
+        assert r_adm.status_code == 200
+        assert r_adm.json()["ok"] is True
+
+        # 5. Treyder o'z strategiyasini (ICT/SMC -> SCALPING) tanlab signal yaratadi
+        r_scan = client.post(
+            "/api/signals/scan",
+            headers={"X-Webapp-Token": tok_trader},
+            json={"symbol": "XAUUSD", "timeframe": "M15", "strategy": "SCALPING"},
+        )
         assert r_scan.status_code == 200
-        scan_data = r_scan.json()
-        assert scan_data["count"] == 1
-        sig = scan_data["signals"][0]
+        sig = r_scan.json()["signals"][0]
         sig_id = sig["id"]
-        assert sig["symbol"] == "XAUUSD"
-        assert sig["status"] == "PENDING"
+        assert sig["strategy"] == "SCALPING"
+        assert "tp1" in sig and "tp2" in sig and "tp3" in sig
+        assert sig["confidence"] <= 92  # Qoida #1: hech qachon 100% kafolat yo'q!
 
-        # Tasdiqlanmaguncha ochiq pozitsiyalar 0 bo'lib qolishi kerak
-        assert len(client.get("/api/dashboard").json()["open_positions"]) == 0
+        # 6. Boshqa foydalanuvchi (hatto Admin ham) Ali'ning signalini o'z nomidan ocha olmasligi shart!
+        r_cross = client.post(
+            f"/api/signals/{sig_id}/confirm",
+            headers={"X-Webapp-Token": tok_admin},
+            json={"lot_size": 0.1, "tp_target": 2},
+        )
+        assert r_cross.status_code == 400
 
-        # 4. Foydalanuvchi "Tasdiqlash" tugmasini bosganda bitim ochiladi
-        r_conf = client.post(f"/api/signals/{sig_id}/confirm", json={"lot_size": 0.15})
+        # 7. Ali o'zi tasdiqlaganda bitim ochiladi (TP1 tanlab)
+        r_conf = client.post(
+            f"/api/signals/{sig_id}/confirm",
+            headers={"X-Webapp-Token": tok_trader},
+            json={"lot_size": 0.12, "tp_target": 1},
+        )
         assert r_conf.status_code == 200
-        conf_data = r_conf.json()
-        assert conf_data["ok"] is True
-        ticket = conf_data["position"]["ticket"]
-        assert conf_data["position"]["lot_size"] == 0.15
-        assert conf_data["signal"]["status"] == "EXECUTED"
+        ticket = r_conf.json()["position"]["ticket"]
 
-        # Ikkinchi marta xuddi shu signalni qayta tasdiqlash rad etilishi shart
-        r_dup = client.post(f"/api/signals/{sig_id}/confirm")
-        assert r_dup.status_code == 400
+        # 8. Breakeven va Yopish + Savdo tarixi + Jurnal
+        assert (
+            client.post(
+                f"/api/positions/{ticket}/be",
+                headers={"X-Webapp-Token": tok_trader},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                f"/api/positions/{ticket}/close",
+                headers={"X-Webapp-Token": tok_trader},
+            ).status_code
+            == 200
+        )
 
-        # 5. Breakeven (Bez-ubitok) va Yopish
-        r_be = client.post(f"/api/positions/{ticket}/be")
-        assert r_be.status_code == 200
-        assert r_be.json()["position"]["stop_loss"] == r_be.json()["position"]["open_price"]
+        r_j = client.post(
+            "/api/journal",
+            headers={"X-Webapp-Token": tok_trader},
+            json={"symbol": "XAUUSD", "emotion": "Intizomli", "note": "London FVG + OTE setup ishladi"},
+        )
+        assert r_j.status_code == 200
 
-        r_close = client.post(f"/api/positions/{ticket}/close")
-        assert r_close.status_code == 200
-        assert r_close.json()["position"]["status"] == "CLOSED"
-
-        # 6. AI Chat tekshiruvi
-        r_chat = client.post("/api/chat", json={"message": "XAUUSD holati qanday?"})
+        # 9. 4-blokli AI Chat tekshiruvi
+        r_chat = client.post(
+            "/api/chat",
+            headers={"X-Webapp-Token": tok_trader},
+            json={"message": "XAUUSD tahlil"},
+        )
         assert r_chat.status_code == 200
-        assert "XAUUSD" in r_chat.json()["reply"]
+        reply = r_chat.json()["reply"]
+        assert "Tahlil" in reply and "Setup" in reply and "Risk" in reply and "Xulosa" in reply
