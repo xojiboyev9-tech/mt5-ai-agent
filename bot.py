@@ -81,8 +81,15 @@ def build_signal_keyboard(signal_id: int, lot_size: float) -> InlineKeyboardMark
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+def _resolve_admin_chat_id() -> str:
+    return (
+        os.getenv("ADMIN_CHAT_ID", "").strip()
+        or db.get_setting("admin_chat_id", "").strip()
+    )
+
+
 async def send_telegram_signal_alert(bot: Bot | None, sig: dict[str, Any]) -> None:
-    admin_chat = os.getenv("ADMIN_CHAT_ID", "").strip()
+    admin_chat = _resolve_admin_chat_id()
     if not bot or not admin_chat:
         return
     try:
@@ -97,7 +104,7 @@ async def send_telegram_signal_alert(bot: Bot | None, sig: dict[str, Any]) -> No
 
 
 async def send_telegram_close_alert(bot: Bot | None, pos: dict[str, Any]) -> None:
-    admin_chat = os.getenv("ADMIN_CHAT_ID", "").strip()
+    admin_chat = _resolve_admin_chat_id()
     if not bot or not admin_chat:
         return
     pnl = pos["pnl"]
@@ -120,6 +127,9 @@ async def send_telegram_close_alert(bot: Bot | None, pos: dict[str, Any]) -> Non
 
 @router.message(Command("start"))
 async def cmd_start(message: Message) -> None:
+    # Birinchi marta /start bosgan foydalanuvchining chat_id sini bildirishnomalar uchun avtomatik saqlaymiz
+    if not _resolve_admin_chat_id() and message.chat:
+        db.update_settings({"admin_chat_id": str(message.chat.id)})
     webapp_url = os.getenv("WEBAPP_URL", "").strip()
     buttons = []
     if webapp_url.startswith("https://"):

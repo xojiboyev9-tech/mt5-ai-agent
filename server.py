@@ -135,6 +135,8 @@ async def lifespan(app: FastAPI):
 
     bot_instance, dp_instance = create_telegram_bot()
     if bot_instance and dp_instance:
+        with contextlib.suppress(Exception):
+            await bot_instance.delete_webhook(drop_pending_updates=False)
         tasks.append(
             asyncio.create_task(
                 dp_instance.start_polling(bot_instance, handle_signals=False)

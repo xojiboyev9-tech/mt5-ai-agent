@@ -91,6 +91,7 @@ def init_db() -> None:
             "metaapi_account_id": os.getenv("METAAPI_ACCOUNT_ID", ""),
             "mt5_bridge_url": os.getenv("MT5_BRIDGE_URL", "http://127.0.0.1:8090"),
             "mt5_bridge_secret": os.getenv("MT5_BRIDGE_SECRET", ""),
+            "admin_chat_id": os.getenv("ADMIN_CHAT_ID", ""),
         }
         for k, v in defaults.items():
             conn.execute(
@@ -122,6 +123,7 @@ def get_all_settings() -> dict[str, Any]:
         "metaapi_configured": bool(raw.get("metaapi_token") and raw.get("metaapi_account_id")),
         "metaapi_account_id": raw.get("metaapi_account_id", ""),
         "mt5_bridge_url": raw.get("mt5_bridge_url", "http://127.0.0.1:8090"),
+        "admin_chat_id": raw.get("admin_chat_id", ""),
     }
 
 
@@ -138,6 +140,7 @@ def update_settings(updates: dict[str, Any]) -> dict[str, Any]:
         "metaapi_account_id",
         "mt5_bridge_url",
         "mt5_bridge_secret",
+        "admin_chat_id",
     }
     with get_conn() as conn:
         for k, v in updates.items():
