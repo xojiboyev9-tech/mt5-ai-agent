@@ -1,0 +1,1478 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>MT5 AI Agent — Mobil Savdo va Signal Terminali</title>
+  <meta name="description" content="MetaTrader 5 uchun tasdiqlash asosida ishlovchi AI Trading Agent (XAUUSD, EURUSD, GBPUSD, US30, NAS100)." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg-base: #07080d;
+      --bg-elevated: rgba(18, 21, 30, 0.72);
+      --bg-glass: rgba(24, 28, 40, 0.58);
+      --bg-glass-strong: rgba(15, 18, 26, 0.86);
+      --stroke-subtle: rgba(255, 255, 255, 0.08);
+      --stroke-gold: rgba(212, 175, 106, 0.34);
+
+      --gold-primary: #d4af6a;
+      --gold-light: #f2d59b;
+      --gold-dim: rgba(212, 175, 106, 0.14);
+
+      --buy-green: #1fc77e;
+      --buy-bg: rgba(31, 199, 126, 0.14);
+      --sell-red: #f05454;
+      --sell-bg: rgba(240, 84, 84, 0.14);
+
+      --text-primary: #f5f7fb;
+      --text-secondary: #9aa3b8;
+      --text-muted: #667089;
+
+      --radius-lg: 20px;
+      --radius-md: 14px;
+      --radius-sm: 10px;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      min-height: 100vh;
+      overflow-x: hidden;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Ambient Liquid Orbs */
+    .ambient-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+    }
+    .orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(90px);
+      opacity: 0.28;
+    }
+    .orb-gold {
+      width: 320px;
+      height: 320px;
+      background: radial-gradient(circle, #d4af6a 0%, transparent 70%);
+      top: -90px;
+      right: -70px;
+    }
+    .orb-emerald {
+      width: 280px;
+      height: 280px;
+      background: radial-gradient(circle, #176b52 0%, transparent 72%);
+      bottom: 8%;
+      left: -90px;
+    }
+
+    .app-shell {
+      position: relative;
+      z-index: 1;
+      max-width: 540px;
+      margin: 0 auto;
+      padding: 14px 14px 104px;
+    }
+
+    /* Floating Liquid Glass Top Header */
+    .topbar {
+      position: sticky;
+      top: 10px;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 15px;
+      border-radius: 18px;
+      background: var(--bg-glass-strong);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      border: 1px solid var(--stroke-subtle);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      margin-bottom: 14px;
+    }
+
+    .brand-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, rgba(212, 175, 106, 0.25), rgba(212, 175, 106, 0.06));
+      border: 1px solid var(--stroke-gold);
+      display: grid;
+      place-items: center;
+      color: var(--gold-light);
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: -0.03em;
+    }
+
+    .brand-title h1 {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--gold-primary);
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--buy-green);
+      box-shadow: 0 0 8px var(--buy-green);
+    }
+
+    /* Liquid Buttons */
+    .liquid-btn {
+      appearance: none;
+      border: 1px solid var(--stroke-subtle);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-weight: 600;
+      font-size: 13px;
+      padding: 9px 14px;
+      border-radius: 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, opacity 0.2s ease;
+      user-select: none;
+    }
+    .liquid-btn:active {
+      transform: scale(0.95);
+    }
+    .liquid-btn:disabled {
+      opacity: 0.5;
+      pointer-events: none;
+    }
+
+    .liquid-btn-gold {
+      background: linear-gradient(135deg, #e3c17e 0%, #b88f44 100%);
+      color: #090b10;
+      border: none;
+      box-shadow: 0 6px 20px rgba(212, 175, 106, 0.25);
+    }
+
+    .liquid-btn-buy {
+      background: linear-gradient(135deg, #22d487 0%, #139a60 100%);
+      color: #04130c;
+      border: none;
+      font-weight: 700;
+    }
+
+    .liquid-btn-sell {
+      background: rgba(240, 84, 84, 0.14);
+      color: #ff7b7b;
+      border: 1px solid rgba(240, 84, 84, 0.28);
+    }
+
+    /* Account Summary Hero Card */
+    .glass-card {
+      background: var(--bg-glass);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      border: 1px solid var(--stroke-subtle);
+      border-radius: var(--radius-lg);
+      padding: 16px;
+      margin-bottom: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
+    }
+
+    .account-grid {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 12px;
+      align-items: end;
+    }
+
+    .acc-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+    }
+
+    .acc-equity {
+      font-family: var(--font-mono);
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: var(--text-primary);
+    }
+
+    .acc-metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--stroke-subtle);
+    }
+
+    .metric-item span {
+      display: block;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .metric-item strong {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--text-primary);
+    }
+
+    .pnl-pos { color: var(--buy-green) !important; }
+    .pnl-neg { color: var(--sell-red) !important; }
+
+    /* Instrument Ticker Strip */
+    .symbol-strip {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 6px;
+      margin-bottom: 12px;
+      scrollbar-width: none;
+    }
+    .symbol-strip::-webkit-scrollbar { display: none; }
+
+    .sym-pill {
+      flex: 0 0 auto;
+      padding: 9px 12px;
+      border-radius: 13px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--stroke-subtle);
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease;
+      min-width: 108px;
+    }
+    .sym-pill:active { transform: scale(0.96); }
+    .sym-pill.active {
+      background: rgba(212, 175, 106, 0.14);
+      border-color: var(--gold-primary);
+    }
+    .sym-pill-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 3px;
+    }
+    .sym-pill-price {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--text-primary);
+    }
+    .sym-chg {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+    }
+
+    /* Candlestick Canvas Card */
+    .chart-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .chart-sym-info h2 {
+      font-size: 16px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .chart-sym-info p {
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+    .tf-group {
+      display: flex;
+      gap: 4px;
+      background: rgba(0, 0, 0, 0.35);
+      padding: 3px;
+      border-radius: 10px;
+      border: 1px solid var(--stroke-subtle);
+    }
+    .tf-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 5px 8px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .tf-btn.active {
+      background: var(--gold-dim);
+      color: var(--gold-light);
+    }
+
+    .canvas-wrap {
+      position: relative;
+      width: 100%;
+      height: 225px;
+      border-radius: 12px;
+      overflow: hidden;
+      background: rgba(7, 9, 14, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    canvas#candleChart {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .chart-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .chart-actions .liquid-btn {
+      flex: 1;
+      padding: 11px 12px;
+    }
+
+    /* Section Headings */
+    .sec-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 6px 2px 10px;
+    }
+    .sec-head h3 {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text-primary);
+      letter-spacing: -0.01em;
+    }
+    .badge-count {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 99px;
+      background: var(--gold-dim);
+      color: var(--gold-light);
+    }
+
+    /* Signal Confirmation Card */
+    .signal-card {
+      background: var(--bg-glass);
+      backdrop-filter: blur(26px);
+      -webkit-backdrop-filter: blur(26px);
+      border: 1px solid var(--stroke-subtle);
+      border-radius: 18px;
+      padding: 15px;
+      margin-bottom: 12px;
+    }
+    .sig-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .sig-pair {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 15px;
+    }
+    .side-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 7px;
+    }
+    .side-BUY { background: var(--buy-bg); color: var(--buy-green); }
+    .side-SELL { background: var(--sell-bg); color: var(--sell-red); }
+
+    .conf-badge {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--gold-light);
+      background: var(--gold-dim);
+      padding: 4px 9px;
+      border-radius: 8px;
+    }
+
+    .sig-levels {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      background: rgba(6, 8, 13, 0.58);
+      padding: 10px;
+      border-radius: 12px;
+      margin-bottom: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.04);
+    }
+    .lvl-box span {
+      display: block;
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-bottom: 2px;
+    }
+    .lvl-box strong {
+      font-family: var(--font-mono);
+      font-size: 13px;
+    }
+
+    .sig-reason {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      margin-bottom: 12px;
+      line-height: 1.5;
+    }
+
+    .sig-lot-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 11px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.03);
+    }
+    .sig-lot-row label {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+    .lot-input {
+      width: 92px;
+      background: rgba(0, 0, 0, 0.5);
+      border: 1px solid var(--stroke-subtle);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 8px;
+      border-radius: 8px;
+      text-align: right;
+    }
+
+    .sig-btns {
+      display: grid;
+      grid-template-columns: 1.6fr 1fr;
+      gap: 8px;
+    }
+
+    /* Position Cards */
+    .pos-card {
+      background: var(--bg-glass);
+      border: 1px solid var(--stroke-subtle);
+      border-radius: 16px;
+      padding: 14px;
+      margin-bottom: 10px;
+    }
+    .pos-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .pos-pnl {
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .pos-meta {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-bottom: 10px;
+      font-family: var(--font-mono);
+    }
+
+    /* Chat Box */
+    .chat-messages {
+      max-height: 320px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding-right: 4px;
+    }
+    .msg-bubble {
+      padding: 11px 13px;
+      border-radius: 14px;
+      font-size: 13px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
+    .msg-ai {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--stroke-subtle);
+      align-self: flex-start;
+    }
+    .msg-user {
+      background: var(--gold-dim);
+      border: 1px solid var(--stroke-gold);
+      color: var(--gold-light);
+      align-self: flex-end;
+    }
+    .chat-form {
+      display: flex;
+      gap: 8px;
+    }
+    .text-field {
+      flex: 1;
+      background: rgba(0, 0, 0, 0.45);
+      border: 1px solid var(--stroke-subtle);
+      border-radius: 12px;
+      padding: 10px 12px;
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+    }
+    .text-field:focus, .lot-input:focus, select.text-field:focus {
+      outline: none;
+      border-color: var(--gold-primary);
+    }
+
+    /* Settings Form */
+    .form-group {
+      margin-bottom: 12px;
+    }
+    .form-group label {
+      display: block;
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-bottom: 5px;
+    }
+    .form-group .text-field {
+      width: 100%;
+    }
+
+    /* Views visibility */
+    .tab-view { display: none; }
+    .tab-view.active { display: block; }
+
+    /* Bottom Floating Liquid Capsule Navigation */
+    .bottom-capsule {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 28px);
+      max-width: 500px;
+      z-index: 40;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      padding: 6px;
+      border-radius: 22px;
+      background: rgba(14, 17, 25, 0.88);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+    }
+
+    .nav-tab {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 8px 4px;
+      border-radius: 16px;
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      position: relative;
+      transition: color 0.2s ease, background 0.2s ease, transform 0.15s ease;
+    }
+    .nav-tab:active { transform: scale(0.94); }
+    .nav-tab.active {
+      background: rgba(212, 175, 106, 0.15);
+      color: var(--gold-light);
+    }
+    .nav-dot-badge {
+      position: absolute;
+      top: 5px;
+      right: 18px;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 4px;
+      border-radius: 99px;
+      background: var(--gold-primary);
+      color: #090b10;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      top: 76px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-16px);
+      background: rgba(18, 22, 32, 0.95);
+      border: 1px solid var(--stroke-gold);
+      color: var(--text-primary);
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 500;
+      z-index: 90;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+      max-width: 90vw;
+      text-align: center;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .empty-box {
+      text-align: center;
+      padding: 24px 14px;
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-bg">
+    <div class="orb orb-gold"></div>
+    <div class="orb orb-emerald"></div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <main class="app-shell">
+    <!-- Top Floating Bar -->
+    <header class="topbar">
+      <div class="brand-wrap">
+        <div class="brand-mark">MT5</div>
+        <div class="brand-title">
+          <h1>MT5 AI Trading Agent</h1>
+          <div class="brand-sub">
+            <span class="status-dot"></span>
+            <span id="modeBadgeText">Demo Simulyator • Tasdiqlash rejimi</span>
+          </div>
+        </div>
+      </div>
+      <button id="btnQuickScanAll" class="liquid-btn liquid-btn-gold" title="Barcha bozorlarni AI skanerlash">
+        ⚡ AI Skaner
+      </button>
+    </header>
+
+    <!-- Account Hero Summary -->
+    <section class="glass-card" aria-label="MT5 Hisob Holati">
+      <div class="account-grid">
+        <div>
+          <div class="acc-label">MT5 Equity (Joriy Kapital)</div>
+          <div id="accEquity" class="acc-equity">$10,000.00</div>
+        </div>
+        <div style="text-align: right;">
+          <div class="acc-label">Suzuvchi PnL</div>
+          <div id="accFloatingPnl" style="font-family: var(--font-mono); font-size: 17px; font-weight: 700;">$0.00</div>
+        </div>
+      </div>
+      <div class="acc-metrics">
+        <div class="metric-item">
+          <span>Balans</span>
+          <strong id="accBalance">$10,000.00</strong>
+        </div>
+        <div class="metric-item">
+          <span>Win Rate</span>
+          <strong id="accWinRate">0.0%</strong>
+        </div>
+        <div class="metric-item">
+          <span>Yopilgan PnL</span>
+          <strong id="accRealizedPnl">$0.00</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 1: BOZOR VA SIGNALLAR -->
+    <section id="viewSignals" class="tab-view active">
+      <div id="symbolStrip" class="symbol-strip"></div>
+
+      <!-- Interactive Candlestick Chart -->
+      <div class="glass-card">
+        <div class="chart-header">
+          <div class="chart-sym-info">
+            <h2>
+              <span id="chartSymbolTitle">XAUUSD</span>
+              <span id="chartLivePrice" style="font-family: var(--font-mono); color: var(--gold-light); font-size: 15px;">—</span>
+            </h2>
+            <p id="chartSymbolSub">Oltin / Gold Spot • SMC + EMA20/50</p>
+          </div>
+          <div class="tf-group" id="tfSelector">
+            <button class="tf-btn" data-tf="M5">M5</button>
+            <button class="tf-btn active" data-tf="M15">M15</button>
+            <button class="tf-btn" data-tf="H1">H1</button>
+            <button class="tf-btn" data-tf="H4">H4</button>
+          </div>
+        </div>
+
+        <div class="canvas-wrap">
+          <canvas id="candleChart"></canvas>
+        </div>
+
+        <div class="chart-actions">
+          <button id="btnAnalyzeCurrent" class="liquid-btn liquid-btn-gold">
+            🧠 Shu grafik bo'yicha AI Signal olish
+          </button>
+        </div>
+      </div>
+
+      <!-- Pending Confirmation Signals -->
+      <div class="sec-head">
+        <h3>Tasdiq kutayotgan AI Signallar</h3>
+        <span id="pendingCountBadge" class="badge-count">0 ta</span>
+      </div>
+      <div id="pendingSignalsList"></div>
+    </section>
+
+    <!-- TAB 2: MT5 BITIMLAR (OCHIQ VA TARIH) -->
+    <section id="viewPositions" class="tab-view">
+      <div class="sec-head">
+        <h3>Ochiq MT5 Pozitsiyalar</h3>
+        <span id="openCountBadge" class="badge-count">0 ta</span>
+      </div>
+      <div id="openPositionsList"></div>
+
+      <div class="sec-head" style="margin-top: 18px;">
+        <h3>Yopilgan bitimlar tarixi</h3>
+      </div>
+      <div id="closedPositionsList"></div>
+    </section>
+
+    <!-- TAB 3: AI TREYDER YORDAMCHI -->
+    <section id="viewChat" class="tab-view">
+      <div class="glass-card">
+        <div class="sec-head" style="margin-top: 0;">
+          <h3>AI Treyder Maslahatchi</h3>
+          <span class="badge-count">SMC / Price Action</span>
+        </div>
+        <div id="chatMessages" class="chat-messages">
+          <div class="msg-bubble msg-ai">Assalomu alaykum! Men MT5 AI Agent yordamchisiman.
+XAUUSD (Oltin), EURUSD, GBPUSD yoki US30 / NAS100 bo'yicha savolingizni yozing — joriy narx va indikatorlarni tahlil qilib beraman.</div>
+        </div>
+        <form id="chatForm" class="chat-form">
+          <input id="chatInput" type="text" class="text-field" placeholder="Masalan: XAUUSD holati qanday?" autocomplete="off" />
+          <button type="submit" id="btnSendChat" class="liquid-btn liquid-btn-gold">Yuborish</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- TAB 4: MT5 ULANISH VA RISK SOZLAMALARI -->
+    <section id="viewSettings" class="tab-view">
+      <div class="glass-card">
+        <div class="sec-head" style="margin-top: 0;">
+          <h3>MT5 Hisob va Risk Sozlamalari</h3>
+        </div>
+        <form id="settingsForm">
+          <div class="form-group">
+            <label for="cfgBrokerMode">Ulanish rejimi</label>
+            <select id="cfgBrokerMode" class="text-field">
+              <option value="simulator">Demo Simulyator ($10,000 virtual hisob)</option>
+              <option value="metaapi">MetaApi.cloud (Kompyutersiz Real/Demo MT5)</option>
+              <option value="mt5_bridge">Windows VPS MT5 Bridge (Rasmiy Python kutubxona)</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="cfgRiskPercent">Har bir bitim uchun Risk foizi (% balansdan)</label>
+            <input id="cfgRiskPercent" type="number" step="0.1" min="0.1" max="10" class="text-field" value="1.0" />
+          </div>
+
+          <div class="form-group">
+            <label for="cfgMinConf">Avto-skaner minimal AI ishonch darajasi (%)</label>
+            <input id="cfgMinConf" type="number" step="1" min="60" max="95" class="text-field" value="72" />
+          </div>
+
+          <div id="metaApiFields" style="display: none;">
+            <div class="form-group">
+              <label for="cfgMetaToken">MetaApi Token (app.metaapi.cloud)</label>
+              <input id="cfgMetaToken" type="password" class="text-field" placeholder="MetaApi JWT tokeningiz" />
+            </div>
+            <div class="form-group">
+              <label for="cfgMetaAccId">MetaApi Account ID</label>
+              <input id="cfgMetaAccId" type="text" class="text-field" placeholder="MT5 ulangan Account ID" />
+            </div>
+          </div>
+
+          <div id="bridgeFields" style="display: none;">
+            <div class="form-group">
+              <label for="cfgBridgeUrl">Windows VPS Bridge URL</label>
+              <input id="cfgBridgeUrl" type="text" class="text-field" placeholder="http://VPS_IP:8090" />
+            </div>
+            <div class="form-group">
+              <label for="cfgBridgeSecret">Bridge maxfiy kaliti</label>
+              <input id="cfgBridgeSecret" type="password" class="text-field" placeholder="MT5_BRIDGE_SECRET" />
+            </div>
+          </div>
+
+          <button type="submit" id="btnSaveSettings" class="liquid-btn liquid-btn-gold" style="width: 100%; margin-top: 4px;">
+            💾 Sozlamalarni saqlash
+          </button>
+        </form>
+      </div>
+
+      <div class="glass-card">
+        <div class="sec-head" style="margin-top: 0;">
+          <h3>Demo Simulyator boshqaruvi</h3>
+        </div>
+        <p style="font-size: 12.5px; color: var(--text-secondary); margin-bottom: 12px;">
+          Demo simulyator balansini boshlang'ich <strong>$10,000.00</strong> holatiga qaytarish va ochiq demo bitimlarni yopish:
+        </p>
+        <button id="btnResetDemo" type="button" class="liquid-btn liquid-btn-sell" style="width: 100%;">
+          🔄 Demo balansni $10,000 ga tiklash
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Bottom Capsule Navigation -->
+  <nav class="bottom-capsule" aria-label="Asosiy navigatsiya">
+    <button class="nav-tab active" data-target="viewSignals" id="navSignals">
+      <span>📊 Signallar</span>
+      <span id="navBadgeSignals" class="nav-dot-badge">0</span>
+    </button>
+    <button class="nav-tab" data-target="viewPositions" id="navPositions">
+      <span>💼 Bitimlar</span>
+      <span id="navBadgePositions" class="nav-dot-badge">0</span>
+    </button>
+    <button class="nav-tab" data-target="viewChat" id="navChat">
+      <span>🤖 AI Chat</span>
+    </button>
+    <button class="nav-tab" data-target="viewSettings" id="navSettings">
+      <span>⚙️ MT5 Sozlama</span>
+    </button>
+  </nav>
+
+  <script>
+    // Telegram WebApp SDK integratsiyasi
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+    }
+
+    const state = {
+      selectedSymbol: 'XAUUSD',
+      timeframe: 'M15',
+      quotes: [],
+      candles: [],
+      pendingSignals: [],
+      openPositions: [],
+      closedPositions: [],
+      account: null,
+      settings: null,
+    };
+
+    function showToast(text) {
+      const el = document.getElementById('toast');
+      el.textContent = text;
+      el.classList.add('show');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+
+    function fmtUsd(val, showPlus = false) {
+      const n = Number(val || 0);
+      const sign = n < 0 ? '-' : (showPlus && n > 0 ? '+' : '');
+      return `${sign}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+
+    // Navigation Tabs
+    document.querySelectorAll('.nav-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.target).classList.add('active');
+        if (btn.dataset.target === 'viewSignals') {
+          drawCandlestickChart();
+        }
+      });
+    });
+
+    // Timeframe selector
+    document.querySelectorAll('.tf-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        document.querySelectorAll('.tf-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.timeframe = btn.dataset.tf;
+        await loadCandles(state.selectedSymbol, state.timeframe);
+      });
+    });
+
+    // Broker Mode dynamic fields
+    document.getElementById('cfgBrokerMode').addEventListener('change', (e) => {
+      const mode = e.target.value;
+      document.getElementById('metaApiFields').style.display = mode === 'metaapi' ? 'block' : 'none';
+      document.getElementById('bridgeFields').style.display = mode === 'mt5_bridge' ? 'block' : 'none';
+    });
+
+    async function apiCall(path, options = {}) {
+      const res = await fetch(path, {
+        headers: { 'Content-Type': 'application/json' },
+        ...options,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || 'Server xatosi yuz berdi');
+      }
+      return data;
+    }
+
+    function renderAccount() {
+      const acc = state.account;
+      if (!acc) return;
+      document.getElementById('modeBadgeText').textContent = `${acc.mode_label} • Faqat tasdiqlash`;
+      document.getElementById('accEquity').textContent = fmtUsd(acc.equity);
+      document.getElementById('accBalance').textContent = fmtUsd(acc.balance);
+      document.getElementById('accWinRate').textContent = `${acc.win_rate}% (${acc.total_closed})`;
+
+      const fpnl = document.getElementById('accFloatingPnl');
+      fpnl.textContent = fmtUsd(acc.floating_pnl, true);
+      fpnl.className = acc.floating_pnl >= 0 ? 'pnl-pos' : 'pnl-neg';
+
+      const rpnl = document.getElementById('accRealizedPnl');
+      rpnl.textContent = fmtUsd(acc.realized_pnl, true);
+      rpnl.className = acc.realized_pnl >= 0 ? 'pnl-pos' : 'pnl-neg';
+    }
+
+    function renderSymbolStrip() {
+      const wrap = document.getElementById('symbolStrip');
+      wrap.innerHTML = state.quotes.map(q => {
+        const active = q.symbol === state.selectedSymbol ? 'active' : '';
+        const chgClass = q.change_pct >= 0 ? 'pnl-pos' : 'pnl-neg';
+        const chgSign = q.change_pct >= 0 ? '+' : '';
+        return `
+          <div class="sym-pill ${active}" onclick="selectSymbol('${q.symbol}')">
+            <div class="sym-pill-top">
+              <span>${q.symbol}</span>
+              <span class="sym-chg ${chgClass}">${chgSign}${q.change_pct.toFixed(2)}%</span>
+            </div>
+            <div class="sym-pill-price">${q.bid}</div>
+          </div>
+        `;
+      }).join('');
+
+      const cur = state.quotes.find(q => q.symbol === state.selectedSymbol);
+      if (cur) {
+        document.getElementById('chartSymbolTitle').textContent = cur.symbol;
+        document.getElementById('chartLivePrice').textContent = `${cur.bid} / ${cur.ask}`;
+        document.getElementById('chartSymbolSub').textContent = `${cur.name} • Spread: ${cur.spread}`;
+      }
+    }
+
+    window.selectSymbol = async function(sym) {
+      state.selectedSymbol = sym;
+      renderSymbolStrip();
+      await loadCandles(sym, state.timeframe);
+    };
+
+    function calcEMA(closes, period) {
+      if (!closes.length) return [];
+      const k = 2 / (period + 1);
+      const out = [closes[0]];
+      for (let i = 1; i < closes.length; i++) {
+        out.push(closes[i] * k + out[i - 1] * (1 - k));
+      }
+      return out;
+    }
+
+    function drawCandlestickChart() {
+      const canvas = document.getElementById('candleChart');
+      if (!canvas || !state.candles.length) return;
+      const rect = canvas.parentElement.getBoundingClientRect();
+      if (rect.width <= 0) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      const W = rect.width;
+      const H = rect.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const data = state.candles.slice(-56);
+      const padRight = 58;
+      const padTop = 14;
+      const padBottom = 18;
+      const plotW = W - padRight - 8;
+      const plotH = H - padTop - padBottom;
+
+      let minP = Math.min(...data.map(c => c.low));
+      let maxP = Math.max(...data.map(c => c.high));
+
+      // Include pending signal SL/TP for active symbol if close to range
+      const activeSig = state.pendingSignals.find(s => s.symbol === state.selectedSymbol);
+      if (activeSig) {
+        minP = Math.min(minP, activeSig.stop_loss, activeSig.take_profit);
+        maxP = Math.max(maxP, activeSig.stop_loss, activeSig.take_profit);
+      }
+
+      const range = (maxP - minP) || 1;
+      minP -= range * 0.06;
+      maxP += range * 0.06;
+      const yFor = p => padTop + (1 - (p - minP) / (maxP - minP)) * plotH;
+
+      const quote = state.quotes.find(q => q.symbol === state.selectedSymbol);
+      const digits = quote ? quote.digits : 2;
+
+      // Subtle price grid lines
+      ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+      ctx.fillStyle = '#68738d';
+      ctx.font = '10px JetBrains Mono';
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 4; i++) {
+        const val = minP + ((maxP - minP) * i) / 4;
+        const y = yFor(val);
+        ctx.beginPath();
+        ctx.moveTo(6, y);
+        ctx.lineTo(plotW, y);
+        ctx.stroke();
+        ctx.fillText(val.toFixed(digits), plotW + 5, y + 3);
+      }
+
+      const stepX = plotW / data.length;
+      const bodyW = Math.max(3, stepX * 0.62);
+
+      // EMA 20 & EMA 50 lines
+      const closes = data.map(c => c.close);
+      const ema20 = calcEMA(closes, 20);
+      const ema50 = calcEMA(closes, 50);
+
+      const drawLine = (arr, color) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        arr.forEach((v, idx) => {
+          const x = 6 + idx * stepX + stepX / 2;
+          const y = yFor(v);
+          if (idx === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      };
+      drawLine(ema50, 'rgba(110, 150, 255, 0.55)');
+      drawLine(ema20, 'rgba(212, 175, 106, 0.85)');
+
+      // Candles
+      data.forEach((c, idx) => {
+        const xCenter = 6 + idx * stepX + stepX / 2;
+        const isBull = c.close >= c.open;
+        const color = isBull ? '#1fc77e' : '#f05454';
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(xCenter, yFor(c.high));
+        ctx.lineTo(xCenter, yFor(c.low));
+        ctx.stroke();
+
+        const yOpen = yFor(c.open);
+        const yClose = yFor(c.close);
+        const top = Math.min(yOpen, yClose);
+        const h = Math.max(1.8, Math.abs(yClose - yOpen));
+        ctx.fillStyle = color;
+        ctx.fillRect(xCenter - bodyW / 2, top, bodyW, h);
+      });
+
+      // Draw Active Pending Signal Entry / SL / TP overlay lines
+      if (activeSig) {
+        const drawLevel = (price, color, label) => {
+          const y = yFor(price);
+          ctx.save();
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(6, y);
+          ctx.lineTo(plotW, y);
+          ctx.stroke();
+          ctx.fillStyle = color;
+          ctx.font = 'bold 9.5px JetBrains Mono';
+          ctx.fillText(`${label} ${price.toFixed(digits)}`, 10, y - 4);
+          ctx.restore();
+        };
+        drawLevel(activeSig.take_profit, '#1fc77e', 'TP');
+        drawLevel(activeSig.entry_price, '#f2d59b', activeSig.side);
+        drawLevel(activeSig.stop_loss, '#f05454', 'SL');
+      }
+    }
+
+    function renderPendingSignals() {
+      const list = state.pendingSignals;
+      document.getElementById('pendingCountBadge').textContent = `${list.length} ta`;
+      const navBadge = document.getElementById('navBadgeSignals');
+      navBadge.style.display = list.length > 0 ? 'flex' : 'none';
+      navBadge.textContent = list.length;
+
+      const container = document.getElementById('pendingSignalsList');
+      if (!list.length) {
+        container.innerHTML = `<div class="glass-card empty-box">Hozircha tasdiq kutayotgan signal yo'q.<br/>Yuqoridagi <b>«⚡ AI Skaner»</b> tugmasini bosing.</div>`;
+        return;
+      }
+
+      container.innerHTML = list.map(s => {
+        const ind = s.indicators || {};
+        return `
+          <article class="signal-card" id="sigCard_${s.id}">
+            <div class="sig-top">
+              <div class="sig-pair">
+                <span onclick="selectSymbol('${s.symbol}')" style="cursor:pointer;">${s.symbol}</span>
+                <span class="side-tag side-${s.side}">${s.side}</span>
+                <span style="font-size:11px; color:var(--text-muted); font-weight:500;">${s.timeframe}</span>
+              </div>
+              <span class="conf-badge">AI ${s.confidence}% • 1:${s.risk_reward}</span>
+            </div>
+
+            <div class="sig-levels">
+              <div class="lvl-box">
+                <span>Kirish (Entry)</span>
+                <strong>${s.entry_price}</strong>
+              </div>
+              <div class="lvl-box">
+                <span>Stop Loss</span>
+                <strong style="color: var(--sell-red);">${s.stop_loss}</strong>
+              </div>
+              <div class="lvl-box">
+                <span>Take Profit</span>
+                <strong style="color: var(--buy-green);">${s.take_profit}</strong>
+              </div>
+            </div>
+
+            <p class="sig-reason">🧠 ${s.reasoning} <span style="color:var(--gold-primary);">[RSI: ${ind.rsi14 ?? '-'} • ${ind.smc_zone ?? 'SMC'}]</span></p>
+
+            <div class="sig-lot-row">
+              <label for="lotInput_${s.id}">MT5 Lot hajmi (Risk asosida):</label>
+              <input id="lotInput_${s.id}" type="number" step="0.01" min="0.01" max="50" value="${s.lot_size}" class="lot-input" />
+            </div>
+
+            <div class="sig-btns">
+              <button class="liquid-btn liquid-btn-buy" onclick="confirmSignal(${s.id})">
+                ✅ Tasdiqlash (MT5 da ochish)
+              </button>
+              <button class="liquid-btn liquid-btn-sell" onclick="rejectSignal(${s.id})">
+                ❌ Rad etish
+              </button>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function renderPositions() {
+      const open = state.openPositions;
+      const closed = state.closedPositions;
+
+      document.getElementById('openCountBadge').textContent = `${open.length} ta`;
+      const posBadge = document.getElementById('navBadgePositions');
+      posBadge.style.display = open.length > 0 ? 'flex' : 'none';
+      posBadge.textContent = open.length;
+
+      const openWrap = document.getElementById('openPositionsList');
+      if (!open.length) {
+        openWrap.innerHTML = `<div class="glass-card empty-box">Ochiq MT5 bitimlari yo'q. Signallar bo'limidan tasdiqlab ochishingiz mumkin.</div>`;
+      } else {
+        openWrap.innerHTML = open.map(p => {
+          const pnlCls = p.pnl >= 0 ? 'pnl-pos' : 'pnl-neg';
+          return `
+            <div class="pos-card">
+              <div class="pos-head">
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <strong>#${p.ticket} ${p.symbol}</strong>
+                  <span class="side-tag side-${p.side}">${p.side} ${p.lot_size} lot</span>
+                </div>
+                <div class="pos-pnl ${pnlCls}">${fmtUsd(p.pnl, true)}</div>
+              </div>
+              <div class="pos-meta">
+                <div>Kirish: <b>${p.open_price}</b></div>
+                <div>Joriy: <b>${p.current_price}</b></div>
+                <div>SL: <span style="color:var(--sell-red);">${p.stop_loss}</span></div>
+                <div>TP: <span style="color:var(--buy-green);">${p.take_profit}</span></div>
+              </div>
+              <div class="sig-btns">
+                <button class="liquid-btn" onclick="moveBreakeven(${p.ticket})">🛡 Bez-ubitok (SL=Entry)</button>
+                <button class="liquid-btn liquid-btn-sell" onclick="closePosition(${p.ticket})">🔴 Yopish</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      const closedWrap = document.getElementById('closedPositionsList');
+      if (!closed.length) {
+        closedWrap.innerHTML = `<div class="glass-card empty-box">Hozircha yopilgan bitimlar tarixi bo'sh.</div>`;
+      } else {
+        closedWrap.innerHTML = closed.slice(0, 12).map(p => {
+          const pnlCls = p.pnl >= 0 ? 'pnl-pos' : 'pnl-neg';
+          return `
+            <div class="pos-card" style="opacity: 0.88;">
+              <div class="pos-head">
+                <div>
+                  <strong>#${p.ticket} ${p.symbol}</strong>
+                  <span class="side-tag side-${p.side}" style="margin-left:6px;">${p.side} ${p.lot_size}</span>
+                </div>
+                <div class="pos-pnl ${pnlCls}">${fmtUsd(p.pnl, true)}</div>
+              </div>
+              <div style="font-size:11.5px; color:var(--text-secondary); font-family:var(--font-mono);">
+                ${p.open_price} → ${p.close_price} • Sabab: ${p.close_reason || 'MANUAL'}
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    window.confirmSignal = async function(signalId) {
+      const lotEl = document.getElementById(`lotInput_${signalId}`);
+      const lotVal = lotEl ? parseFloat(lotEl.value) : null;
+      try {
+        const res = await apiCall(`/api/signals/${signalId}/confirm`, {
+          method: 'POST',
+          body: JSON.stringify({ lot_size: lotVal }),
+        });
+        showToast(`✅ #${res.position.ticket} ${res.position.symbol} (${res.position.side}) ochildi!`);
+        await refreshDashboard();
+      } catch (err) {
+        showToast(`⚠️ ${err.message}`);
+      }
+    };
+
+    window.rejectSignal = async function(signalId) {
+      try {
+        await apiCall(`/api/signals/${signalId}/reject`, { method: 'POST' });
+        showToast('Signal rad etildi');
+        await refreshDashboard();
+      } catch (err) {
+        showToast(`⚠️ ${err.message}`);
+      }
+    };
+
+    window.closePosition = async function(ticket) {
+      try {
+        const res = await apiCall(`/api/positions/${ticket}/close`, { method: 'POST' });
+        showToast(`🔒 Bitim #${ticket} yopildi (${fmtUsd(res.position.pnl, true)})`);
+        await refreshDashboard();
+      } catch (err) {
+        showToast(`⚠️ ${err.message}`);
+      }
+    };
+
+    window.moveBreakeven = async function(ticket) {
+      try {
+        await apiCall(`/api/positions/${ticket}/be`, { method: 'POST' });
+        showToast(`🛡 #${ticket} Stop Loss kirish narxiga (Breakeven) ko'chirildi`);
+        await refreshDashboard();
+      } catch (err) {
+        showToast(`⚠️ ${err.message}`);
+      }
+    };
+
+    async function loadCandles(symbol, tf) {
+      try {
+        const data = await apiCall(`/api/candles/${symbol}?timeframe=${tf}&limit=70`);
+        state.candles = data.candles || [];
+        drawCandlestickChart();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function refreshDashboard(populateSettings = false) {
+      try {
+        const data = await apiCall('/api/dashboard');
+        state.account = data.account;
+        state.quotes = data.quotes || [];
+        state.pendingSignals = data.pending_signals || [];
+        state.openPositions = data.open_positions || [];
+        state.closedPositions = data.closed_positions || [];
+        state.settings = data.settings;
+
+        renderAccount();
+        renderSymbolStrip();
+        renderPendingSignals();
+        renderPositions();
+        drawCandlestickChart();
+
+        if (populateSettings && data.settings) {
+          document.getElementById('cfgBrokerMode').value = data.settings.broker_mode;
+          document.getElementById('cfgRiskPercent').value = data.settings.risk_percent;
+          document.getElementById('cfgMinConf').value = data.settings.min_confidence;
+          document.getElementById('cfgMetaAccId').value = data.settings.metaapi_account_id || '';
+          document.getElementById('cfgBridgeUrl').value = data.settings.mt5_bridge_url || '';
+          document.getElementById('cfgBrokerMode').dispatchEvent(new Event('change'));
+        }
+      } catch (e) {
+        console.error('Dashboard refresh error:', e);
+      }
+    }
+
+    // Scan buttons
+    document.getElementById('btnAnalyzeCurrent').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = `⏳ ${state.selectedSymbol} tahlil qilinmoqda...`;
+      try {
+        await apiCall('/api/signals/scan', {
+          method: 'POST',
+          body: JSON.stringify({ symbol: state.selectedSymbol, timeframe: state.timeframe }),
+        });
+        showToast(`🤖 ${state.selectedSymbol} uchun yangi AI signal tayyor!`);
+        await refreshDashboard();
+      } catch (err) {
+        showToast(`⚠️ ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = `🧠 Shu grafik bo'yicha AI Signal olish`;
+      }
+    });
+
+    document.getElementById('btnQuickScanAll').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = '⏳ Skaner...';
+      try {
+        const res = await apiCall('/api/signals/scan', {
+          method: 'POST',
+          body: JSON.stringify({ timeframe: state.timeframe }),
+        });
+        showToast(`⚡ ${res.count} ta instrument uchun AI signallar yangilandi!`);
+        await refreshDashboard();
+      } catch (err) {
+        showToast(`⚠️ ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '⚡ AI Skaner';
+      }
+    });
+
+    // AI Chat
+    document.getElementById('chatForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('chatInput');
+      const text = input.value.trim();
+      if (!text) return;
+
+      const wrap = document.getElementById('chatMessages');
+      wrap.insertAdjacentHTML('beforeend', `<div class="msg-bubble msg-user">${text.replace(/</g, '&lt;')}</div>`);
+      input.value = '';
+      wrap.scrollTop = wrap.scrollHeight;
+
+      try {
+        const res = await apiCall('/api/chat', {
+          method: 'POST',
+          body: JSON.stringify({ message: text }),
+        });
+        const cleanReply = res.reply.replace(/\*\*(.*?)\*\*/g, '$1').replace(/`(.*?)`/g, '$1');
+        wrap.insertAdjacentHTML('beforeend', `<div class="msg-bubble msg-ai">${cleanReply}</div>`);
+        wrap.scrollTop = wrap.scrollHeight;
+      } catch (err) {
+        showToast(`⚠️ ${err.message}`);
+      }
+    });
+
+    // Settings Save & Demo Reset
+    document.getElementById('settingsForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        broker_mode: document.getElementById('cfgBrokerMode').value,
+        risk_percent: parseFloat(document.getElementById('cfgRiskPercent').value),
+        min_confidence: parseInt(document.getElementById('cfgMinConf').value, 10),
+        mt5_bridge_url: document.getElementById('cfgBridgeUrl').value.trim(),
+      };
+      const metaToken = document.getElementById('cfgMetaToken').value.trim();
+      const metaAcc = document.getElementById('cfgMetaAccId').value.trim();
+      const bridgeSec = document.getElementById('cfgBridgeSecret').value.trim();
+      if (metaToken) payload.metaapi_token = metaToken;
+      if (metaAcc) payload.metaapi_account_id = metaAcc;
+      if (bridgeSec) payload.mt5_bridge_secret = bridgeSec;
+
+      try {
+        await apiCall('/api/settings', { method: 'POST', body: JSON.stringify(payload) });
+        showToast('✅ Sozlamalar muvaffaqiyatli saqlandi!');
+        await refreshDashboard(true);
+      } catch (err) {
+        showToast(`⚠️ ${err.message}`);
+      }
+    });
+
+    document.getElementById('btnResetDemo').addEventListener('click', async () => {
+      try {
+        await apiCall('/api/demo/reset', { method: 'POST' });
+        showToast('🔄 Demo balans $10,000.00 holatiga tiklandi');
+        await refreshDashboard();
+      } catch (err) {
+        showToast(`⚠️ ${err.message}`);
+      }
+    });
+
+    window.addEventListener('resize', drawCandlestickChart);
+
+    // Init
+    (async () => {
+      await refreshDashboard(true);
+      await loadCandles(state.selectedSymbol, state.timeframe);
+      setInterval(() => refreshDashboard(false), 3500);
+    })();
+  </script>
+</body>
+</html>
