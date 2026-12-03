@@ -74,10 +74,17 @@ class BrokerAdapter:
                 lg = str(user.get("mt5_login") or "")
                 bal = round(float(user["demo_balance"]), 2)
                 eq = round(bal + stats["floating_pnl"], 2)
+                ep_info = self._metaapi_endpoint_cache.get(user_id) or {}
+                c_stat = ep_info.get("connection_status", "")
+                a_state = ep_info.get("state", "")
+                if c_stat == "DISCONNECTED_FROM_BROKER" or a_state in ("DEPLOY_FAILED", "REDEPLOY_FAILED"):
+                    badge_txt = "⚠️ Parol/Broker xato"
+                else:
+                    badge_txt = "⏳ Sinxronlanmoqda"
                 return {
                     "mode": "metaapi",
-                    "mode_label": f"{srv} ({lg}) • ⏳ Sinxronlanmoqda",
-                    "connected": True,
+                    "mode_label": f"{srv} ({lg}) • {badge_txt}",
+                    "connected": False,
                     "server": srv,
                     "login": lg,
                     "currency": "USD",
@@ -421,10 +428,10 @@ class BrokerAdapter:
         self, user_id: int, force_refresh: bool = False
     ) -> tuple[str, str, str]:
         """
-        MetaApi rasmiy DomainClient mexanizmi:
-        1) /users/current/servers/mt-client-api orqali foydalanuvchining haqiqiy shaxsiy domenini oladi;
-        2) /users/current/accounts/{id} orqali hisobning aniq regionini (vint-hill, new-york, london, singapore) oladi;
-        3) 10 daqiqaga keshlaydi.
+        MetaApi rasmiy ClientApiClient + DomainClient mexanizmi:
+        - REST API host har doim 'https://mt-client-api-v1' (srv_json['hostname'] faqat WS uchun!);
+        - 'domain' /users/current/servers/mt-client-api dan olinadi (masalan agiliumtrade.ai yoki mirror);
+        - 'region', 'state', 'connectionStatus' /users/current/accounts/{id} dan olinadi.
         """
         sec = db.get_user_decrypted_secrets(user_id)
         token = self._clean_metaapi_token(sec["metaapi_token"])
@@ -442,18 +449,16 @@ class BrokerAdapter:
 
         now = time.time()
         cached = self._metaapi_endpoint_cache.get(user_id)
-        if (
-            not force_refresh
-            and cached
-            and cached.get("acc_id") == acc_id
-            and (now - float(cached.get("ts", 0))) < 600
-        ):
-            return str(cached["url"]), token, acc_id
+        if cached and cached.get("acc_id") == acc_id and not force_refresh:
+            ttl = 600.0 if cached.get("connection_status") == "CONNECTED" else 12.0
+            if (now - float(cached.get("ts", 0))) < ttl:
+                return str(cached["url"]), token, acc_id
 
         prov_root = "https://mt-provisioning-api-v1.agiliumtrade.agiliumtrade.ai/users/current"
-        hostname = "mt-client-api-v1"
         domain = "agiliumtrade.ai"
         region = saved_region or os.getenv("METAAPI_REGION", "vint-hill").strip() or "vint-hill"
+        conn_status = ""
+        acc_state = ""
 
         try:
             async with httpx.AsyncClient(timeout=8.0) as client:
@@ -463,9 +468,8 @@ class BrokerAdapter:
                 )
                 if r_srv.status_code == 200:
                     srv_json = r_srv.json()
-                    if isinstance(srv_json, dict):
-                        hostname = str(srv_json.get("hostname") or hostname).strip()
-                        domain = str(srv_json.get("domain") or domain).strip()
+                    if isinstance(srv_json, dict) and srv_json.get("domain"):
+                        domain = str(srv_json["domain"]).strip()
 
                 r_acc = await client.get(
                     f"{prov_root}/accounts/{acc_id}",
@@ -474,9 +478,15 @@ class BrokerAdapter:
                 if r_acc.status_code == 200:
                     acc_doc = r_acc.json()
                     if isinstance(acc_doc, dict):
+                        acc_state = str(acc_doc.get("state") or "")
+                        conn_status = str(acc_doc.get("connectionStatus") or "")
                         if acc_doc.get("region"):
                             region = str(acc_doc["region"]).strip()
-                        if acc_doc.get("state") and acc_doc.get("state") != "DEPLOYED":
+                        # Agar connections ro'yxatida faol region bo'lsa, o'shani ustuvor olamiz
+                        conns = acc_doc.get("connections") or []
+                        if isinstance(conns, list) and conns and isinstance(conns[0], dict) and conns[0].get("region"):
+                            region = str(conns[0]["region"]).strip()
+                        if acc_state and acc_state not in ("DEPLOYED", "DEPLOYING"):
                             await client.post(
                                 f"{prov_root}/accounts/{acc_id}/deploy",
                                 headers={"auth-token": token},
@@ -488,13 +498,14 @@ class BrokerAdapter:
         except Exception:
             pass
 
-        base_host = hostname if hostname.startswith("http") else f"https://{hostname}"
-        resolved_url = f"{base_host}.{region}.{domain}/users/current/accounts/{acc_id}"
+        resolved_url = f"https://mt-client-api-v1.{region}.{domain}/users/current/accounts/{acc_id}"
         self._metaapi_endpoint_cache[user_id] = {
             "acc_id": acc_id,
             "url": resolved_url,
             "region": region,
             "domain": domain,
+            "state": acc_state,
+            "connection_status": conn_status,
             "ts": now,
         }
         return resolved_url, token, acc_id
@@ -537,6 +548,7 @@ class BrokerAdapter:
         try:
             async with httpx.AsyncClient(timeout=55.0) as client:
                 existing_id: str | None = None
+                existing_conn_status: str = ""
                 acc_region: str = os.getenv("METAAPI_REGION", "vint-hill").strip() or "vint-hill"
 
                 list_resp = await client.get(prov_base, headers={"auth-token": token})
@@ -567,9 +579,22 @@ class BrokerAdapter:
                                 cand = str(item.get("_id") or item.get("id") or "").strip()
                                 if cand and cand != "None":
                                     existing_id = cand
+                                    existing_conn_status = str(item.get("connectionStatus") or "")
                                     if item.get("region"):
                                         acc_region = str(item["region"]).strip()
                                     break
+
+                if existing_id and existing_conn_status != "CONNECTED":
+                    # Agar foydalanuvchi parolni to'g'rilab qayta ulayotgan bo'lsa, MetaApi'dagi parolni ham yangilaymiz!
+                    await client.put(
+                        f"{prov_base}/{existing_id}",
+                        headers=headers,
+                        json={
+                            "name": (account_name or f"MT5 {clean_login}")[:60],
+                            "password": password,
+                            "server": clean_server,
+                        },
+                    )
 
                 if not existing_id:
                     req_body: dict[str, Any] = {
@@ -639,6 +664,8 @@ class BrokerAdapter:
                             acc_region = str(acc_doc["region"]).strip()
                         if acc_doc.get("state") != "DEPLOYED":
                             await client.post(f"{prov_base}/{existing_id}/deploy", headers={"auth-token": token})
+                        elif existing_conn_status and existing_conn_status != "CONNECTED":
+                            await client.post(f"{prov_base}/{existing_id}/redeploy", headers={"auth-token": token})
                     except Exception:
                         await client.post(f"{prov_base}/{existing_id}/deploy", headers={"auth-token": token})
                 else:
@@ -699,6 +726,8 @@ class BrokerAdapter:
                     )
                 if r.status_code == 200:
                     info = r.json()
+                    if user_id in self._metaapi_endpoint_cache:
+                        self._metaapi_endpoint_cache[user_id]["connection_status"] = "CONNECTED"
                     stats = db.get_user_performance_stats(user_id)
                     srv = info.get("server", user.get("mt5_server") or "MT5-Cloud")
                     login_str = str(info.get("login") or user.get("mt5_login") or "")
@@ -739,9 +768,19 @@ class BrokerAdapter:
         take_profit: float,
         comment: str,
     ) -> str:
-        base_url, token, acc_id = await self._resolve_metaapi_endpoint(user_id)
+        base_url, token, acc_id = await self._resolve_metaapi_endpoint(user_id, force_refresh=True)
         if not token or not acc_id or not base_url:
             raise ValueError("MT5 Cloud (MetaApi) ulanmagan! Profil -> Hisob ulash bo'limiga kiring.")
+
+        ep_info = self._metaapi_endpoint_cache.get(user_id) or {}
+        c_stat = ep_info.get("connection_status", "")
+        a_state = ep_info.get("state", "")
+        if c_stat == "DISCONNECTED_FROM_BROKER":
+            raise ValueError(
+                "⚠️ MetaApi Exness hisobingizga kira olmadi (DISCONNECTED_FROM_BROKER). "
+                "Profil bo'limiga o'tib, MT5 Savdo Parolini (Investor parol emas!) qayta kiritib 'Ulash' tugmasini bosing!"
+            )
+
         action_type = "ORDER_TYPE_BUY" if side == "BUY" else "ORDER_TYPE_SELL"
         trade_body = {
             "actionType": action_type,
@@ -752,38 +791,30 @@ class BrokerAdapter:
             "comment": comment,
         }
         try:
-            async with httpx.AsyncClient(timeout=15.0) as client:
+            async with httpx.AsyncClient(timeout=18.0) as client:
                 r = await client.post(
                     f"{base_url}/trade",
                     headers={"auth-token": token},
                     json=trade_body,
                 )
-                if r.status_code != 200 and "region" in r.text.lower():
-                    base_url, token, acc_id = await self._resolve_metaapi_endpoint(
-                        user_id, force_refresh=True
-                    )
-                    r = await client.post(
-                        f"{base_url}/trade",
-                        headers={"auth-token": token},
-                        json=trade_body,
-                    )
                 try:
                     data = r.json()
                 except Exception:
                     data = {}
                 if r.status_code != 200 or data.get("numericCode", 10009) not in (0, 10008, 10009):
                     raw_msg = str(data.get("message") or r.text[:250])
-                    if "not connected to broker yet" in raw_msg.lower():
+                    if "not connected to broker yet" in raw_msg.lower() and c_stat != "CONNECTED":
                         raise ValueError(
-                            "⏳ Exness hisobingiz MetaApi bulutiga ulandi va hozir broker serveriga ulanmoqda "
-                            "(taxminan 30–60 soniya). Tepadagi holat '🟢 LIVE' bo'lishini kuting va qayta tasdiqlang!"
+                            f"⏳ MetaApi holati: {a_state or 'DEPLOYED'} / {c_stat or 'CONNECTING'}. "
+                            "Hisob broker serveriga ulanmoqda (1–2 daqiqa). Agar 3 daqiqada ham '🟢 LIVE' bo'lmasa, "
+                            "Profil bo'limidan MT5 parolni tekshirib qayta ulang."
                         )
                     raise ValueError(f"MT5 Broker xatosi: {raw_msg}")
                 return str(data.get("positionId") or data.get("orderId") or "")
         except ValueError:
             raise
         except httpx.HTTPError as exc:
-            raise ValueError(f"MetaApi savdo yuborish xatosi (hisob hali yuklanayotgan bo'lishi mumkin): {exc}")
+            raise ValueError(f"MetaApi tarmoq xatosi: {exc}")
 
     async def _metaapi_close_position(self, user_id: int, position_id: str) -> None:
         base_url, token, acc_id = await self._resolve_metaapi_endpoint(user_id)

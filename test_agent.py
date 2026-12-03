@@ -182,7 +182,10 @@ def test_metaapi_connect_resilience_and_json_errors(monkeypatch):
                 if url.endswith("/servers/mt-client-api"):
                     return httpx.Response(
                         200,
-                        json={"hostname": "mt-client-api-v1", "domain": "54b51da.agiliumtrade.co.uk"},
+                        json={
+                            "hostname": "mt-client-api-v1-ws-dedicated-99",
+                            "domain": "54b51da.agiliumtrade.co.uk",
+                        },
                         request=req,
                     )
                 if url.endswith("/accounts"):
@@ -190,10 +193,15 @@ def test_metaapi_connect_resilience_and_json_errors(monkeypatch):
                 if url.endswith("/accounts/acc-exness-15"):
                     return httpx.Response(
                         200,
-                        json={"id": "acc-exness-15", "state": "DEPLOYED", "region": "vint-hill"},
+                        json={
+                            "id": "acc-exness-15",
+                            "state": "DEPLOYED",
+                            "connectionStatus": "CONNECTED",
+                            "region": "vint-hill",
+                        },
                         request=req,
                     )
-                if "/account-information" in url and "vint-hill.54b51da.agiliumtrade.co.uk" in url:
+                if "/account-information" in url and "mt-client-api-v1.vint-hill.54b51da.agiliumtrade.co.uk" in url:
                     return httpx.Response(
                         200,
                         json={
