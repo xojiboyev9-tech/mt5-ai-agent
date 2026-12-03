@@ -49,7 +49,8 @@ dp_instance = None
 
 
 async def _seed_initial_signals() -> None:
-    """Birinchi marta ishga tushganda foydalanuvchi darhol ko'rishi uchun boshlang'ich signallar tayyorlaydi."""
+    """Birinchi marta ishga tushganda haqiqiy real-vaqt Spot narxlarda boshlang'ich signallar tayyorlaydi."""
+    await market_feed.refresh_realtime_spot_quotes()
     existing = db.list_signals(status="PENDING")
     if existing:
         return
@@ -71,10 +72,10 @@ async def _seed_initial_signals() -> None:
 
 
 async def _price_and_position_loop() -> None:
-    """Har 2.5 soniyada kotirovkalarni va ochiq pozitsiyalarning PnL / SL / TP holatini yangilaydi."""
+    """Har 2.5 soniyada HAQIQIY Spot kotirovkalarni va ochiq pozitsiyalarning PnL / SL / TP holatini yangilaydi."""
     while True:
         try:
-            market_feed.step_simulator_ticks()
+            await market_feed.refresh_realtime_spot_quotes()
             closed_list = broker.refresh_simulator_positions()
             for closed_pos in closed_list:
                 await send_telegram_close_alert(bot_instance, closed_pos)

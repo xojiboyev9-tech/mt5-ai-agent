@@ -34,12 +34,19 @@ router = Router()
 
 
 def format_signal_message(sig: dict[str, Any]) -> str:
+    from datetime import datetime, timedelta, timezone
+
+    tz_uz = timezone(timedelta(hours=5))
+    now_uz = datetime.now(tz_uz).strftime("%H:%M:%S")
     side_emoji = "🟢 BUY (XARID)" if sig["side"] == "BUY" else "🔴 SELL (SOTUV)"
     ind = sig.get("indicators", {})
+    quote = market_feed.get_quote(sig["symbol"])
+    src_badge = "🟢 LIVE SPOT" if quote.get("source") == "live_spot" else "🟡 DEMO"
     return (
-        f"🤖 <b>MT5 AI SIGNAL #{sig['id']}</b>\n"
+        f"🤖 <b>MT5 AI SIGNAL #{sig['id']}</b>  |  {src_badge}\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"📌 <b>Instrument:</b> <code>{sig['symbol']}</code> ({sig['timeframe']})\n"
+        f"🕒 <b>Jonli vaqt:</b> <code>{now_uz}</code> (Spot: <code>{quote['bid']} / {quote['ask']}</code>)\n"
         f"🎯 <b>Yo'nalish:</b> <b>{side_emoji}</b>\n"
         f"🔥 <b>AI Ishonch:</b> <b>{sig['confidence']}%</b> ({sig['strategy']})\n\n"
         f"💵 <b>Kirish (Entry):</b> <code>{sig['entry_price']}</code>\n"
@@ -55,7 +62,7 @@ def format_signal_message(sig: dict[str, Any]) -> str:
     )
 
 
-def build_signal_keyboard(signal_id: int, lot_size: float) -> InlineKeyboardMarkup:
+def build_signal_keyboard(signal_id: int, lot_size: float, symbol: str = "XAUUSD") -> InlineKeyboardMarkup:
     webapp_url = os.getenv("WEBAPP_URL", "").strip()
     rows = [
         [
@@ -67,7 +74,13 @@ def build_signal_keyboard(signal_id: int, lot_size: float) -> InlineKeyboardMark
                 text="❌ Rad etish",
                 callback_data=f"sig_reject:{signal_id}",
             ),
-        ]
+        ],
+        [
+            InlineKeyboardButton(
+                text=f"🔄 Jonli narxda qayta tahlil ({symbol})",
+                callback_data=f"sig_refresh:{symbol}",
+            )
+        ],
     ]
     if webapp_url.startswith("https://"):
         rows.append(
@@ -97,7 +110,7 @@ async def send_telegram_signal_alert(bot: Bot | None, sig: dict[str, Any]) -> No
             chat_id=int(admin_chat),
             text=format_signal_message(sig),
             parse_mode=ParseMode.HTML,
-            reply_markup=build_signal_keyboard(sig["id"], sig["lot_size"]),
+            reply_markup=build_signal_keyboard(sig["id"], sig["lot_size"], sig["symbol"]),
         )
     except Exception:
         pass
@@ -125,9 +138,52 @@ async def send_telegram_close_alert(bot: Bot | None, pos: dict[str, Any]) -> Non
         pass
 
 
+def _build_live_prices_text() -> tuple[str, InlineKeyboardMarkup]:
+    from datetime import datetime, timedelta, timezone
+
+    tz_uz = timezone(timedelta(hours=5))
+    now_uz = datetime.now(tz_uz).strftime("%H:%M:%S")
+    lines = [
+        f"📡 <b>JONLI SPOT KOTIROVKALAR</b> (<code>{now_uz}</code>)",
+        "━━━━━━━━━━━━━━━━━━━━",
+    ]
+    for q in market_feed.get_all_quotes():
+        chg = q["change_pct"]
+        arrow = "🟢" if chg >= 0 else "🔴"
+        lines.append(
+            f"{arrow} <b>{q['symbol']}</b>: <code>{q['bid']}</code> / <code>{q['ask']}</code> "
+            f"({chg:+.2f}%)"
+        )
+    lines.append("━━━━━━━━━━━━━━━━━━━━")
+    lines.append("<i>Manba: Real-vaqt Interbank Spot oqimi</i>")
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="🔄 Narxlarni yangilash (Real-vaqt)", callback_data="refresh_prices")]
+        ]
+    )
+    return "\n".join(lines), kb
+
+
+@router.message(Command("prices"))
+async def cmd_prices(message: Message) -> None:
+    await market_feed.refresh_realtime_spot_quotes()
+    text, kb = _build_live_prices_text()
+    await message.answer(text, parse_mode=ParseMode.HTML, reply_markup=kb)
+
+
+@router.callback_query(F.data == "refresh_prices")
+async def cb_refresh_prices(cb: CallbackQuery) -> None:
+    await market_feed.refresh_realtime_spot_quotes()
+    text, kb = _build_live_prices_text()
+    await cb.answer("Jonli narxlar yangilandi!")
+    try:
+        await cb.message.edit_text(text, parse_mode=ParseMode.HTML, reply_markup=kb)
+    except Exception:
+        pass
+
+
 @router.message(Command("start"))
 async def cmd_start(message: Message) -> None:
-    # Birinchi marta /start bosgan foydalanuvchining chat_id sini bildirishnomalar uchun avtomatik saqlaymiz
     if not _resolve_admin_chat_id() and message.chat:
         db.update_settings({"admin_chat_id": str(message.chat.id)})
     webapp_url = os.getenv("WEBAPP_URL", "").strip()
@@ -143,6 +199,9 @@ async def cmd_start(message: Message) -> None:
         )
     buttons.extend(
         [
+            [
+                InlineKeyboardButton(text="📡 Jonli Spot Narxlar (Real-vaqt)", callback_data="menu_prices"),
+            ],
             [
                 InlineKeyboardButton(text="🔍 XAUUSD AI Signal", callback_data="scan_sym:XAUUSD"),
                 InlineKeyboardButton(text="🔍 EURUSD AI Signal", callback_data="scan_sym:EURUSD"),
@@ -165,9 +224,8 @@ async def cmd_start(message: Message) -> None:
     )
     await message.answer(
         "🤖 <b>MT5 AI Trading Agent</b> ga xush kelibsiz!\n\n"
-        "Men <b>XAUUSD (Oltin)</b>, <b>EURUSD / GBPUSD</b> va <b>US30 / NAS100</b> bozorlarini "
-        "SMC + Price Action + RSI/EMA orqali tahlil qilib, aniq Entry, Stop Loss va Take Profit "
-        "signallarini yuboraman.\n\n"
+        "Men <b>XAUUSD (Oltin Spot)</b>, <b>EURUSD / GBPUSD</b> va <b>US30 / NAS100</b> bozorlarini "
+        "real-vaqtda tahlil qilib, aniq Entry, Stop Loss va Take Profit signallarini yuboraman.\n\n"
         "🔒 <b>Xavfsiz rejim:</b> Hech qanday bitim sizning ruxsatingizsiz ochilmaydi — "
         "faqat <b>«✅ Tasdiqlash»</b> tugmasini bosganingizdagina MT5 ga yuboriladi!",
         parse_mode=ParseMode.HTML,
@@ -175,8 +233,16 @@ async def cmd_start(message: Message) -> None:
     )
 
 
+@router.callback_query(F.data == "menu_prices")
+async def cb_menu_prices(cb: CallbackQuery) -> None:
+    await cb.answer()
+    await cmd_prices(cb.message)
+
+
 @router.message(Command("account"))
 async def cmd_account(message: Message) -> None:
+    await market_feed.refresh_realtime_spot_quotes()
+    broker.refresh_simulator_positions()
     acc = await broker.get_account_summary()
     await message.answer(
         f"💼 <b>MT5 Hisob ma'lumotlari ({acc['mode_label']})</b>\n"
@@ -190,42 +256,77 @@ async def cmd_account(message: Message) -> None:
     )
 
 
+def _format_position_card(p: dict[str, Any]) -> tuple[str, InlineKeyboardMarkup]:
+    from datetime import datetime, timedelta, timezone
+
+    tz_uz = timezone(timedelta(hours=5))
+    now_uz = datetime.now(tz_uz).strftime("%H:%M:%S")
+    pnl_str = f"{p['pnl']:+.2f} USD"
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🔄 Jonli PnL yangilash",
+                    callback_data=f"pos_refresh:{p['ticket']}",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🛡 Breakeven (SL=Entry)",
+                    callback_data=f"pos_be:{p['ticket']}",
+                ),
+                InlineKeyboardButton(
+                    text="🔴 Bitimni yopish",
+                    callback_data=f"pos_close:{p['ticket']}",
+                ),
+            ],
+        ]
+    )
+    text = (
+        f"📌 <b>#{p['ticket']} {p['symbol']}</b> — <b>{p['side']}</b> ({p['lot_size']} lot)\n"
+        f"🕒 Vaqt: <code>{now_uz}</code>\n"
+        f"Kirish: <code>{p['open_price']}</code> | Joriy Spot: <code>{p['current_price']}</code>\n"
+        f"SL: <code>{p['stop_loss']}</code> | TP: <code>{p['take_profit']}</code>\n"
+        f"Jonli Natija: <b>{pnl_str}</b>"
+    )
+    return text, kb
+
+
 @router.message(Command("positions"))
 async def cmd_positions(message: Message) -> None:
+    await market_feed.refresh_realtime_spot_quotes()
+    broker.refresh_simulator_positions()
     positions = db.list_positions(status="OPEN")
     if not positions:
         await message.answer("📭 Hozirda ochiq MT5 bitimlari yo'q.")
         return
 
     for p in positions:
-        pnl_str = f"{p['pnl']:+.2f} USD"
-        kb = InlineKeyboardMarkup(
-            inline_keyboard=[
-                [
-                    InlineKeyboardButton(
-                        text="🛡 Breakeven (SL=Entry)",
-                        callback_data=f"pos_be:{p['ticket']}",
-                    ),
-                    InlineKeyboardButton(
-                        text="🔴 Bitimni yopish",
-                        callback_data=f"pos_close:{p['ticket']}",
-                    ),
-                ]
-            ]
-        )
-        await message.answer(
-            f"📌 <b>#{p['ticket']} {p['symbol']}</b> — <b>{p['side']}</b> ({p['lot_size']} lot)\n"
-            f"Kirish: <code>{p['open_price']}</code> | Joriy: <code>{p['current_price']}</code>\n"
-            f"SL: <code>{p['stop_loss']}</code> | TP: <code>{p['take_profit']}</code>\n"
-            f"Natija: <b>{pnl_str}</b>",
-            parse_mode=ParseMode.HTML,
-            reply_markup=kb,
-        )
+        text, kb = _format_position_card(p)
+        await message.answer(text, parse_mode=ParseMode.HTML, reply_markup=kb)
+
+
+@router.callback_query(F.data.startswith("pos_refresh:"))
+async def cb_refresh_position(cb: CallbackQuery) -> None:
+    ticket = int(cb.data.split(":", 1)[1])
+    await market_feed.refresh_realtime_spot_quotes()
+    broker.refresh_simulator_positions()
+    p = db.get_position(ticket)
+    if not p or p["status"] != "OPEN":
+        await cb.answer("Bu bitim allaqachon yopilgan!", show_alert=True)
+        return
+    text, kb = _format_position_card(p)
+    await cb.answer(f"Joriy PnL: {p['pnl']:+.2f} USD")
+    try:
+        await cb.message.edit_text(text, parse_mode=ParseMode.HTML, reply_markup=kb)
+    except Exception:
+        pass
 
 
 @router.message(Command("scan"))
 async def cmd_scan(message: Message) -> None:
-    wait_msg = await message.answer("⏳ AI barcha bozorlarni tahlil qilmoqda...")
+    wait_msg = await message.answer("⏳ AI barcha bozorlarni jonli Spot narxlarda tahlil qilmoqda...")
+    await market_feed.refresh_realtime_spot_quotes()
     settings = db.get_all_settings()
     acc = await broker.get_account_summary()
     best_sig: dict[str, Any] | None = None
@@ -251,14 +352,15 @@ async def cmd_scan(message: Message) -> None:
         await message.answer(
             format_signal_message(saved),
             parse_mode=ParseMode.HTML,
-            reply_markup=build_signal_keyboard(saved["id"], saved["lot_size"]),
+            reply_markup=build_signal_keyboard(saved["id"], saved["lot_size"], saved["symbol"]),
         )
 
 
 @router.callback_query(F.data.startswith("scan_sym:"))
 async def cb_scan_symbol(cb: CallbackQuery) -> None:
     symbol = cb.data.split(":", 1)[1].upper()
-    await cb.answer(f"{symbol} tahlil qilinmoqda...")
+    await cb.answer(f"{symbol} jonli Spot narxi olinmoqda...")
+    await market_feed.refresh_realtime_spot_quotes()
     settings = db.get_all_settings()
     acc = await broker.get_account_summary()
     candles, source = await market_feed.fetch_candles(symbol, settings["default_timeframe"])
@@ -276,8 +378,37 @@ async def cb_scan_symbol(cb: CallbackQuery) -> None:
     await cb.message.answer(
         format_signal_message(saved),
         parse_mode=ParseMode.HTML,
-        reply_markup=build_signal_keyboard(saved["id"], saved["lot_size"]),
+        reply_markup=build_signal_keyboard(saved["id"], saved["lot_size"], saved["symbol"]),
     )
+
+
+@router.callback_query(F.data.startswith("sig_refresh:"))
+async def cb_refresh_signal_live(cb: CallbackQuery) -> None:
+    symbol = cb.data.split(":", 1)[1].upper()
+    await cb.answer(f"{symbol} jonli narxda yangilanmoqda...")
+    await market_feed.refresh_realtime_spot_quotes()
+    settings = db.get_all_settings()
+    acc = await broker.get_account_summary()
+    candles, source = await market_feed.fetch_candles(symbol, settings["default_timeframe"])
+    quote = market_feed.get_quote(symbol)
+    analysis = await analyze_symbol(
+        symbol=symbol,
+        timeframe=settings["default_timeframe"],
+        candles=candles,
+        quote=quote,
+        balance=acc["balance"],
+        risk_percent=settings["risk_percent"],
+        data_source=source,
+    )
+    saved = db.create_signal(analysis)
+    try:
+        await cb.message.edit_text(
+            format_signal_message(saved),
+            parse_mode=ParseMode.HTML,
+            reply_markup=build_signal_keyboard(saved["id"], saved["lot_size"], saved["symbol"]),
+        )
+    except Exception:
+        pass
 
 
 @router.callback_query(F.data.startswith("sig_confirm:"))
