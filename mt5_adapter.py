@@ -12,6 +12,8 @@ Xavfsizlik qoidasi:
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import os
 import uuid
 from typing import Any
@@ -63,6 +65,33 @@ class BrokerAdapter:
             remote = await self._metaapi_account_info(user_id, user)
             if remote:
                 return remote
+            if user.get("mt5_login"):
+                stats = db.get_user_performance_stats(user_id)
+                srv = user.get("mt5_server") or "MT5-Cloud"
+                lg = str(user.get("mt5_login") or "")
+                bal = round(float(user["demo_balance"]), 2)
+                eq = round(bal + stats["floating_pnl"], 2)
+                return {
+                    "mode": "metaapi",
+                    "mode_label": f"{srv} ({lg}) • ⏳ Sinxronlanmoqda",
+                    "connected": True,
+                    "server": srv,
+                    "login": lg,
+                    "currency": "USD",
+                    "balance": bal,
+                    "initial_balance": bal,
+                    "equity": eq,
+                    "floating_pnl": stats["floating_pnl"],
+                    "used_margin": 0.0,
+                    "free_margin": eq,
+                    "open_positions_count": stats["open_count"],
+                    "win_rate": stats["win_rate"],
+                    "profit_factor": stats["profit_factor"],
+                    "realized_pnl": stats["realized_pnl"],
+                    "daily_pnl": stats["daily_pnl"],
+                    "drawdown_pct": stats["drawdown_pct"],
+                    "total_closed": stats["total_closed"],
+                }
         elif mode == "mt5_bridge":
             remote = await self._bridge_account_info(user_id, user)
             if remote:
@@ -281,6 +310,13 @@ class BrokerAdapter:
                     "take_profit": pos["take_profit"],
                 },
             )
+        elif user["broker_mode"] == "metaapi" and pos.get("external_id"):
+            await self._metaapi_modify_position(
+                user_id=user_id,
+                position_id=str(pos["external_id"]),
+                stop_loss=pos["open_price"],
+                take_profit=pos["take_profit"],
+            )
         updated = db.update_position_sl_tp(
             ticket=ticket,
             user_id=user_id,
@@ -355,11 +391,34 @@ class BrokerAdapter:
     # ------------------------------------------------------------------
     # MetaApi.cloud Shifrlangan Ulanish (Exness / MT5 Demo va Real)
     # ------------------------------------------------------------------
+    @staticmethod
+    def _clean_metaapi_token(raw: str | None) -> str:
+        if not raw:
+            return ""
+        tok = raw.strip().strip('"').strip("'")
+        if tok.lower().startswith("bearer "):
+            tok = tok[7:].strip()
+        tok = "".join(tok.split())
+        try:
+            tok.encode("ascii")
+        except UnicodeEncodeError:
+            raise ValueError(
+                "MetaApi Token tarkibida noto'g'ri belgilar bor! app.metaapi.cloud saytidan tokenni to'liq qayta nusxalab kiriting."
+            )
+        return tok
+
     def _metaapi_base(self, user_id: int) -> tuple[str, str, str]:
         sec = db.get_user_decrypted_secrets(user_id)
-        token = sec["metaapi_token"]
-        acc_id = sec["metaapi_account_id"]
-        region = os.getenv("METAAPI_REGION", "new-york")
+        token = self._clean_metaapi_token(sec["metaapi_token"])
+        raw_acc = (sec["metaapi_account_id"] or "").strip()
+        default_region = os.getenv("METAAPI_REGION", "new-york").strip() or "new-york"
+        if ":" in raw_acc:
+            region, acc_id = raw_acc.split(":", 1)
+            region = region.strip() or default_region
+            acc_id = acc_id.strip()
+        else:
+            region = default_region
+            acc_id = raw_acc
         url = f"https://mt-client-api-v1.{region}.agiliumtrade.ai/users/current/accounts/{acc_id}"
         return url, token, acc_id
 
@@ -374,69 +433,170 @@ class BrokerAdapter:
         symbol_suffix: str = "m",
     ) -> dict[str, Any]:
         sec = db.get_user_decrypted_secrets(user_id)
-        token = (metaapi_token or sec["metaapi_token"]).strip()
+        token = self._clean_metaapi_token(metaapi_token) or self._clean_metaapi_token(sec["metaapi_token"])
         if not token:
             raise ValueError(
-                "MetaApi API Token kiritilmagan! Kompyutersiz Exness/MT5 ulash uchun "
-                "app.metaapi.cloud saytidan bepul token olib kiriting."
+                "MetaApi Cloud Token kiritilmagan! app.metaapi.cloud saytidan API token olib kiriting."
             )
 
+        clean_login = str(login).strip()
+        clean_server = str(server).strip()
+        if not clean_login.isdigit():
+            raise ValueError("MT5 Login faqat raqamlardan iborat bo'lishi kerak!")
+
         prov_base = "https://mt-provisioning-api-v1.agiliumtrade.agiliumtrade.ai/users/current/accounts"
-        headers = {"auth-token": token, "Content-Type": "application/json"}
+        headers = {"auth-token": token, "Content-Type": "application/json", "Accept": "application/json"}
+        tx_id = hashlib.md5(f"qara:{user_id}:{clean_login}:{clean_server}".encode("utf-8")).hexdigest()
 
-        async with httpx.AsyncClient(timeout=22.0) as client:
-            existing_id: str | None = None
-            list_resp = await client.get(prov_base, headers={"auth-token": token})
-            if list_resp.status_code == 401:
-                raise ValueError("MetaApi Token yaroqsiz yoki muddati tugagan!")
-            if list_resp.status_code == 200 and isinstance(list_resp.json(), list):
-                for item in list_resp.json():
-                    if str(item.get("login")) == str(login).strip() and str(item.get("server")) == str(server).strip():
-                        existing_id = str(item.get("_id") or item.get("id"))
-                        break
+        keywords: list[str] = []
+        srv_low = clean_server.lower()
+        if "exness" in srv_low:
+            keywords = ["Exness Technologies Ltd", "Exness"]
+        elif "icmarkets" in srv_low:
+            keywords = ["Raw Trading Ltd", "IC Markets"]
+        elif "xm" in srv_low:
+            keywords = ["XM Global Limited", "XM"]
 
-            if not existing_id:
-                create_resp = await client.post(
-                    prov_base,
-                    headers={**headers, "transaction-id": uuid.uuid4().hex},
-                    json={
-                        "name": account_name or f"MT5 {login}",
-                        "type": "cloud",
-                        "login": str(login).strip(),
-                        "password": password,  # Parol bazamizda HECH QACHON saqlanmaydi, faqat TLS orqali MT5 ga uzatiladi
-                        "server": str(server).strip(),
-                        "platform": "mt5",
-                        "magic": 202609,
+        try:
+            async with httpx.AsyncClient(timeout=55.0) as client:
+                existing_id: str | None = None
+                acc_region: str = os.getenv("METAAPI_REGION", "new-york").strip() or "new-york"
+
+                list_resp = await client.get(prov_base, headers={"auth-token": token})
+                if list_resp.status_code in (401, 403):
+                    raise ValueError(
+                        "MetaApi Token yaroqsiz yoki muddati tugagan! app.metaapi.cloud -> API Access bo'limidan yangi token oling."
+                    )
+
+                # Token tasdiqlandi — foydalanuvchi qayta termasligi uchun darhol AES-Fernet bilan saqlaymiz!
+                db.update_user_settings(
+                    user_id,
+                    {
+                        "metaapi_token": token,
+                        "mt5_login": clean_login,
+                        "mt5_server": clean_server,
+                        "mt5_symbol_suffix": symbol_suffix.strip(),
                     },
                 )
-                if create_resp.status_code not in (200, 201, 202):
-                    err = create_resp.text
+
+                if list_resp.status_code == 200:
                     try:
-                        err = create_resp.json().get("message", err)
+                        items = list_resp.json()
                     except Exception:
-                        pass
-                    raise ValueError(f"MT5 serverga ulanish xatosi: {err}")
-                existing_id = str(create_resp.json().get("id"))
+                        items = []
+                    if isinstance(items, list):
+                        for item in items:
+                            if str(item.get("login")) == clean_login and str(item.get("server")) == clean_server:
+                                cand = str(item.get("_id") or item.get("id") or "").strip()
+                                if cand and cand != "None":
+                                    existing_id = cand
+                                    if item.get("region"):
+                                        acc_region = str(item["region"]).strip()
+                                    break
 
-            await client.post(f"{prov_base}/{existing_id}/deploy", headers={"auth-token": token})
+                if not existing_id:
+                    req_body: dict[str, Any] = {
+                        "name": (account_name or f"MT5 {clean_login}")[:60],
+                        "type": "cloud-g2",
+                        "login": clean_login,
+                        "password": password,  # Parol bazamizda saqlanmaydi, faqat TLS orqali uzatiladi
+                        "server": clean_server,
+                        "platform": "mt5",
+                        "magic": 202609,
+                    }
+                    if keywords:
+                        req_body["keywords"] = keywords
 
+                    create_resp = await client.post(
+                        prov_base,
+                        headers={**headers, "transaction-id": tx_id},
+                        json=req_body,
+                    )
+
+                    # 202 Accepted: MetaApi yangi broker serverni aniqlamoqda — 10s kutib xuddi shu transaction-id bilan qayta so'raymiz
+                    if create_resp.status_code == 202:
+                        await asyncio.sleep(10.0)
+                        create_resp = await client.post(
+                            prov_base,
+                            headers={**headers, "transaction-id": tx_id},
+                            json=req_body,
+                        )
+
+                    if create_resp.status_code == 202:
+                        raise ValueError(
+                            f"⏳ MetaApi '{clean_server}' server sozlamalarini aniqlamoqda (30-60 soniya). "
+                            f"Tokeningiz saqlandi — 30 soniyadan keyin 'Ulash' tugmasini yana bir marta bosing!"
+                        )
+
+                    if create_resp.status_code not in (200, 201):
+                        err = create_resp.text
+                        try:
+                            j = create_resp.json()
+                            err = j.get("message") or j.get("error") or err
+                            sugg = (j.get("details") or {})
+                            if isinstance(sugg, dict) and sugg.get("serversByBrokers"):
+                                srv_list = []
+                                for v in sugg["serversByBrokers"].values():
+                                    if isinstance(v, list):
+                                        srv_list.extend(v[:5])
+                                if srv_list:
+                                    err = f"{err} (Mavjud serverlar: {', '.join(srv_list[:5])})"
+                        except Exception:
+                            pass
+                        raise ValueError(f"MT5 serverga ulanish xatosi: {err}")
+
+                    c_json = create_resp.json()
+                    cand_id = str(c_json.get("id") or c_json.get("_id") or "").strip()
+                    if not cand_id or cand_id == "None":
+                        raise ValueError("MetaApi hisob ID qaytarmadi. 20 soniyadan so'ng qayta urinib ko'ring.")
+                    existing_id = cand_id
+                    if c_json.get("region"):
+                        acc_region = str(c_json["region"]).strip()
+
+                # Hisob regionini aniq bilish uchun GET /accounts/{id}
+                acc_resp = await client.get(f"{prov_base}/{existing_id}", headers={"auth-token": token})
+                if acc_resp.status_code == 200:
+                    try:
+                        acc_doc = acc_resp.json()
+                        if acc_doc.get("region"):
+                            acc_region = str(acc_doc["region"]).strip()
+                        if acc_doc.get("state") != "DEPLOYED":
+                            await client.post(f"{prov_base}/{existing_id}/deploy", headers={"auth-token": token})
+                    except Exception:
+                        await client.post(f"{prov_base}/{existing_id}/deploy", headers={"auth-token": token})
+                else:
+                    await client.post(f"{prov_base}/{existing_id}/deploy", headers={"auth-token": token})
+
+        except ValueError:
+            raise
+        except httpx.TimeoutException:
+            raise ValueError(
+                f"⏳ MetaApi '{clean_server}' bilan ulanishga ko'proq vaqt oldi. "
+                f"Tokeningiz saqlandi — 20 soniyadan keyin 'Ulash' tugmasini yana bir marta bosing!"
+            )
+        except httpx.HTTPError as exc:
+            raise ValueError(f"MetaApi tarmoq xatosi: {exc}")
+
+        stored_acc_id = f"{acc_region}:{existing_id}"
         db.update_user_settings(
             user_id,
             {
                 "broker_mode": "metaapi",
                 "metaapi_token": token,  # Fernet AES bilan shifrlanib saqlanadi!
-                "metaapi_account_id": existing_id,
-                "mt5_login": str(login).strip(),
-                "mt5_server": str(server).strip(),
+                "metaapi_account_id": stored_acc_id,
+                "mt5_login": clean_login,
+                "mt5_server": clean_server,
                 "mt5_account_name": account_name,
                 "mt5_symbol_suffix": symbol_suffix.strip(),
             },
         )
-        db.log_audit(user_id, "MT5_ACCOUNT_CONNECTED", f"login={login} server={server}")
+        db.log_audit(user_id, "MT5_ACCOUNT_CONNECTED", f"login={clean_login} server={clean_server} region={acc_region}")
         return {
+            "mode": "metaapi",
             "account_id": existing_id,
-            "login": str(login).strip(),
-            "server": str(server).strip(),
+            "region": acc_region,
+            "login": clean_login,
+            "server": clean_server,
             "symbol_suffix": symbol_suffix.strip(),
         }
 
@@ -446,39 +606,46 @@ class BrokerAdapter:
         base_url, token, acc_id = self._metaapi_base(user_id)
         if not token or not acc_id:
             return None
+        candidate_urls = [base_url]
+        for fallback_reg in ("new-york", "london"):
+            u = f"https://mt-client-api-v1.{fallback_reg}.agiliumtrade.ai/users/current/accounts/{acc_id}"
+            if u not in candidate_urls:
+                candidate_urls.append(u)
+
         try:
-            async with httpx.AsyncClient(timeout=6.0) as client:
-                r = await client.get(
-                    f"{base_url}/account-information", headers={"auth-token": token}
-                )
-                if r.status_code == 200:
-                    info = r.json()
-                    stats = db.get_user_performance_stats(user_id)
-                    srv = info.get("server", user.get("mt5_server") or "MT5-Cloud")
-                    login_str = str(info.get("login") or user.get("mt5_login") or "")
-                    bal = round(float(info.get("balance", 0)), 2)
-                    eq = round(float(info.get("equity", 0)), 2)
-                    return {
-                        "mode": "metaapi",
-                        "mode_label": f"{srv} ({login_str})",
-                        "connected": True,
-                        "server": srv,
-                        "login": login_str,
-                        "currency": info.get("currency", "USD"),
-                        "balance": bal,
-                        "initial_balance": bal,
-                        "equity": eq,
-                        "floating_pnl": round(eq - bal, 2),
-                        "used_margin": round(float(info.get("margin", 0)), 2),
-                        "free_margin": round(float(info.get("freeMargin", 0)), 2),
-                        "open_positions_count": stats["open_count"],
-                        "win_rate": stats["win_rate"],
-                        "profit_factor": stats["profit_factor"],
-                        "realized_pnl": stats["realized_pnl"],
-                        "daily_pnl": stats["daily_pnl"],
-                        "drawdown_pct": stats["drawdown_pct"],
-                        "total_closed": stats["total_closed"],
-                    }
+            async with httpx.AsyncClient(timeout=7.0) as client:
+                for url in candidate_urls:
+                    r = await client.get(
+                        f"{url}/account-information", headers={"auth-token": token}
+                    )
+                    if r.status_code == 200:
+                        info = r.json()
+                        stats = db.get_user_performance_stats(user_id)
+                        srv = info.get("server", user.get("mt5_server") or "MT5-Cloud")
+                        login_str = str(info.get("login") or user.get("mt5_login") or "")
+                        bal = round(float(info.get("balance", 0)), 2)
+                        eq = round(float(info.get("equity", 0)), 2)
+                        return {
+                            "mode": "metaapi",
+                            "mode_label": f"{srv} ({login_str}) • 🟢 LIVE",
+                            "connected": True,
+                            "server": srv,
+                            "login": login_str,
+                            "currency": info.get("currency", "USD"),
+                            "balance": bal,
+                            "initial_balance": bal,
+                            "equity": eq,
+                            "floating_pnl": round(eq - bal, 2),
+                            "used_margin": round(float(info.get("margin", 0)), 2),
+                            "free_margin": round(float(info.get("freeMargin", 0)), 2),
+                            "open_positions_count": stats["open_count"],
+                            "win_rate": stats["win_rate"],
+                            "profit_factor": stats["profit_factor"],
+                            "realized_pnl": stats["realized_pnl"],
+                            "daily_pnl": stats["daily_pnl"],
+                            "drawdown_pct": stats["drawdown_pct"],
+                            "total_closed": stats["total_closed"],
+                        }
         except Exception:
             return None
         return None
@@ -497,34 +664,66 @@ class BrokerAdapter:
         if not token or not acc_id:
             raise ValueError("MT5 Cloud (MetaApi) ulanmagan! Profil -> Hisob ulash bo'limiga kiring.")
         action_type = "ORDER_TYPE_BUY" if side == "BUY" else "ORDER_TYPE_SELL"
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            r = await client.post(
-                f"{base_url}/trade",
-                headers={"auth-token": token},
-                json={
-                    "actionType": action_type,
-                    "symbol": symbol,
-                    "volume": lot_size,
-                    "stopLoss": stop_loss,
-                    "takeProfit": take_profit,
-                    "comment": comment,
-                },
-            )
-            data = r.json()
-            if r.status_code != 200 or data.get("numericCode", 10009) not in (0, 10008, 10009):
-                raise ValueError(f"MT5 Broker xatosi: {data.get('message', r.text)}")
-            return str(data.get("positionId") or data.get("orderId") or "")
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                r = await client.post(
+                    f"{base_url}/trade",
+                    headers={"auth-token": token},
+                    json={
+                        "actionType": action_type,
+                        "symbol": symbol,
+                        "volume": lot_size,
+                        "stopLoss": stop_loss,
+                        "takeProfit": take_profit,
+                        "comment": comment,
+                    },
+                )
+                try:
+                    data = r.json()
+                except Exception:
+                    data = {}
+                if r.status_code != 200 or data.get("numericCode", 10009) not in (0, 10008, 10009):
+                    raise ValueError(f"MT5 Broker xatosi: {data.get('message', r.text[:200])}")
+                return str(data.get("positionId") or data.get("orderId") or "")
+        except ValueError:
+            raise
+        except httpx.HTTPError as exc:
+            raise ValueError(f"MetaApi savdo yuborish xatosi (hisob hali yuklanayotgan bo'lishi mumkin): {exc}")
 
     async def _metaapi_close_position(self, user_id: int, position_id: str) -> None:
         base_url, token, acc_id = self._metaapi_base(user_id)
         if not token or not acc_id:
             return
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            await client.post(
-                f"{base_url}/trade",
-                headers={"auth-token": token},
-                json={"actionType": "POSITION_CLOSE_ID", "positionId": str(position_id)},
-            )
+        try:
+            async with httpx.AsyncClient(timeout=12.0) as client:
+                await client.post(
+                    f"{base_url}/trade",
+                    headers={"auth-token": token},
+                    json={"actionType": "POSITION_CLOSE_ID", "positionId": str(position_id)},
+                )
+        except Exception:
+            pass
+
+    async def _metaapi_modify_position(
+        self, user_id: int, position_id: str, stop_loss: float, take_profit: float
+    ) -> None:
+        base_url, token, acc_id = self._metaapi_base(user_id)
+        if not token or not acc_id:
+            return
+        try:
+            async with httpx.AsyncClient(timeout=12.0) as client:
+                await client.post(
+                    f"{base_url}/trade",
+                    headers={"auth-token": token},
+                    json={
+                        "actionType": "POSITION_MODIFY",
+                        "positionId": str(position_id),
+                        "stopLoss": stop_loss,
+                        "takeProfit": take_profit,
+                    },
+                )
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------
     # Windows VPS MT5 Bridge

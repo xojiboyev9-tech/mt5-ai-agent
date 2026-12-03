@@ -2,9 +2,6 @@ name: QARA AI — Free Windows MT5 Cloud Bridge
 
 on:
   workflow_dispatch:
-  schedule:
-    # Har 5 soat 45 daqiqada yangi Windows sessiyani avtomatik davom ettiradi (24/7 tekin ishlash uchun)
-    - cron: "0 */6 * * *"
 
 concurrency:
   group: qara-mt5-windows-worker

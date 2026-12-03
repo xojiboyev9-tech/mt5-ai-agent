@@ -113,8 +113,8 @@ async def configure_bot_webapp_menu(bot: Bot) -> None:
                 BotCommand(command="journal", description="Trading kundaligi va statistika"),
                 BotCommand(command="learn", description="SMC, ICT va Risk darslari"),
                 BotCommand(command="profile", description="Profil va MT5 hisob ulash"),
-                BotCommand(command="connect", description="MT5 hisob ulash (MetaApi'siz)"),
-                BotCommand(command="mytoken", description="Shaxsiy MT5 Connector token"),
+                BotCommand(command="token", description="MetaApi Cloud token saqlash"),
+                BotCommand(command="connect", description="MT5 / Exness hisob ulash"),
             ]
         )
     except Exception:
@@ -969,25 +969,28 @@ async def cb_breakeven_position(cb: CallbackQuery) -> None:
 async def cb_menu_connect_mt5(cb: CallbackQuery) -> None:
     user = _bind_user_from_tg(cb.from_user)
     await cb.answer()
-    node = db.get_mt5_node_status(user["telegram_id"]) or {}
-    if user.get("mt5_login"):
-        online = "🟢 ONLINE" if node.get("online") else "🟡 Connector kutilmoqda"
-        status_line = f"✅ Saqlangan hisob: <code>{user['mt5_login']}</code> ({user['mt5_server']}) • {online}\n\n"
-    else:
-        status_line = "ℹ️ Hozir shaxsiy <b>Demo Simulyator ($10,000)</b> rejimidasiz.\n\n"
+    status_line = (
+        f"✅ Ulangan hisob: <code>{user['mt5_login']}</code> ({user['mt5_server']})\n\n"
+        if user.get("mt5_login")
+        else "ℹ️ Hozir shaxsiy <b>Demo Simulyator ($10,000)</b> rejimidasiz.\n\n"
+    )
+    tok_hint = (
+        f"🔐 Saqlangan MetaApi token: <code>{user['metaapi_token_masked']}</code>\n"
+        if user.get("metaapi_token_masked")
+        else ""
+    )
     rows = []
     wb = _webapp_button_for_user(user, "🔐 Mini App ichida xavfsiz ulash")
     if wb:
         rows.append([wb])
     await cb.message.answer(
-        f"🔗 <b>MT5 / Exness Savdo Hisobini Ulash</b> (MetaApi kerak emas!)\n"
+        f"🔗 <b>MT5 / Exness Savdo Hisobini Ulash</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"{status_line}"
-        f"1️⃣ MT5 ma'lumotlaringizni yuboring:\n"
-        f"<code>/connect LOGIN PAROL Exness-MT5Trial15 m</code>\n"
-        f"2️⃣ Shaxsiy Connector tokeningizni oling: <code>/mytoken</code>\n"
-        f"3️⃣ <b>QaraAI_Connector.mq5</b> EA ni MT5 ga qo'ying yoki GitHub Actions bulut worker'ini ishga tushiring.\n\n"
-        f"🔐 <b>Xavfsizlik:</b> Xabaringiz darhol o'chiriladi, parol AES-Fernet bilan shifrlanadi.\n"
+        f"{status_line}{tok_hint}"
+        f"1️⃣ <a href='https://app.metaapi.cloud/'>app.metaapi.cloud</a> saytidan token olib: <code>/token TOKEN</code> yuboring.\n"
+        f"2️⃣ So'ng MT5 ma'lumotlaringizni yuboring:\n"
+        f"<code>/connect LOGIN PAROL Exness-MT5Trial15 m</code>\n\n"
+        f"🔐 <b>Xavfsizlik:</b> Xabaringiz darhol o'chiriladi, token AES-Fernet bilan shifrlanadi, MT5 parolingiz esa bazada saqlanmaydi!\n"
         f"🔄 Qayta simulyatorga o'tish: <code>/simulator</code>",
         parse_mode=ParseMode.HTML,
         disable_web_page_preview=True,
@@ -995,32 +998,27 @@ async def cb_menu_connect_mt5(cb: CallbackQuery) -> None:
     )
 
 
-def _connector_instructions(user_id: int) -> str:
-    base = resolve_public_webapp_url() or "https://SIZNING-DOMEN.up.railway.app"
-    return (
-        f"🛰 <b>QARA MT5 Connector</b>\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🔑 Token: <code>{create_connector_token(user_id)}</code>\n"
-        f"🌐 Server: <code>{base}</code>\n\n"
-        f"<b>A) MT5 terminal (PC/VPS) orqali:</b>\n"
-        f"• <a href='{base}/api/connector/ea.mq5'>QaraAI_Connector.mq5</a> ni yuklab oling → MQL5/Experts ga qo'ying\n"
-        f"• Tools → Options → Expert Advisors → <i>Allow WebRequest</i> ga <code>{base}</code> ni qo'shing\n"
-        f"• EA ni grafikka tashlab, token va serverni kiriting\n\n"
-        f"<b>B) 24/7 tekin GitHub Actions bulut:</b>\n"
-        f"• Repo → Settings → Secrets → <code>QARA_SERVER_URL</code> va <code>QARA_CONNECTOR_TOKEN</code>\n"
-        f"• Actions → <i>MT5 Cloud Bridge</i> → Run workflow\n\n"
-        f"⚠️ Tokenni hech kimga bermang!"
-    )
-
-
-@router.message(Command("mytoken"))
-async def cmd_my_token(message: Message) -> None:
+@router.message(Command("token"))
+async def cmd_set_token(message: Message) -> None:
     user = _bind_user_from_tg(message.from_user)
-    await message.answer(
-        _connector_instructions(user["telegram_id"]),
-        parse_mode=ParseMode.HTML,
-        disable_web_page_preview=True,
-    )
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2 or not parts[1].strip():
+        await message.answer("Format: <code>/token METAAPI_TOKEN</code>", parse_mode=ParseMode.HTML)
+        return
+    try:
+        await message.delete()
+    except Exception:
+        pass
+    try:
+        clean_tok = broker._clean_metaapi_token(parts[1])
+        db.update_user_settings(user["telegram_id"], {"metaapi_token": clean_tok})
+        await message.answer(
+            "🔐 <b>MetaApi Token AES-Fernet bilan shifrlanib saqlandi!</b>\n"
+            "Endi MT5 hisobingizni ulang:\n<code>/connect LOGIN PAROL Exness-MT5Trial15 m</code>",
+            parse_mode=ParseMode.HTML,
+        )
+    except ValueError as exc:
+        await message.answer(f"❌ <b>Xatolik:</b> {exc}", parse_mode=ParseMode.HTML)
 
 
 @router.message(Command("connect"))
@@ -1030,7 +1028,7 @@ async def cmd_connect(message: Message) -> None:
     if len(parts) < 4:
         await message.answer(
             "Format: <code>/connect LOGIN PAROL SERVER [SUFFIX]</code>\n"
-            "Misol: <code>/connect 18549201 Parol123 Exness-MT5Trial15 m</code>",
+            "Misol: <code>/connect 474212703 Parol123 Exness-MT5Trial15 m</code>",
             parse_mode=ParseMode.HTML,
         )
         return
@@ -1041,23 +1039,27 @@ async def cmd_connect(message: Message) -> None:
     except Exception:
         pass
 
+    wait = await message.answer(
+        f"🔐 <b>{server}</b> (<code>{login}</code>) hisobiga MetaApi orqali xavfsiz TLS ulanish o'rnatilmoqda (15–45 soniya)...",
+        parse_mode=ParseMode.HTML,
+    )
     try:
-        db.save_direct_mt5_credentials(
+        res = await broker.provision_mt5_account_via_metaapi(
             user_id=user["telegram_id"],
             login=login,
             password=password,
             server=server,
             symbol_suffix=suffix,
         )
-        await message.answer(
-            f"✅ <b>MT5 hisob saqlandi!</b>\n"
-            f"👤 Login: <code>{login}</code> | Server: <code>{server}</code>\n\n"
-            + _connector_instructions(user["telegram_id"]),
+        await wait.edit_text(
+            f"✅ <b>MT5 Hisob Profilingizga Ulandi!</b>\n"
+            f"👤 Login: <code>{res['login']}</code> | Server: <code>{res['server']}</code>\n"
+            f"🌍 Region: <code>{res.get('region', 'new-york')}</code>\n"
+            f"🎯 Endi tasdiqlagan barcha signallaringiz ulangan MT5 hisobingizda ochiladi!",
             parse_mode=ParseMode.HTML,
-            disable_web_page_preview=True,
         )
     except Exception as exc:
-        await message.answer(f"❌ <b>Xatolik:</b> {exc}", parse_mode=ParseMode.HTML)
+        await wait.edit_text(f"⚠️ <b>Diqqat:</b> {exc}", parse_mode=ParseMode.HTML)
 
 
 @router.message(Command("simulator"))

@@ -310,6 +310,8 @@ async def api_dashboard(auth: dict[str, Any] = Depends(resolve_authenticated_use
             "mt5_login": user["mt5_login"],
             "mt5_server": user["mt5_server"],
             "mt5_symbol_suffix": user["mt5_symbol_suffix"],
+            "metaapi_configured": user["metaapi_configured"],
+            "metaapi_token_masked": user["metaapi_token_masked"],
             "connector_token": create_connector_token(uid),
             "mt5_node": db.get_mt5_node_status(uid),
             "created_at": user["created_at"],
@@ -518,8 +520,9 @@ async def api_connect_mt5_account(
     auth: dict[str, Any] = Depends(resolve_authenticated_user),
 ) -> dict[str, Any]:
     """
-    MetaApi'siz O'ZIMIZNING Direct MT5 ulanish:
-    Login, Server va AES-Fernet bilan shifrlangan parol saqlanadi hamda shaxsiy Connector Token qaytariladi!
+    MetaApi Cloud orqali Exness / MT5 hisobini xavfsiz ulash:
+    - MetaApi token AES-Fernet bilan shifrlanib saqlanadi;
+    - MT5 parol bazada umuman saqlanmaydi (faqat TLS orqali MetaApi ga yuboriladi).
     """
     user = _get_bound_user(auth)
     uid = user["telegram_id"]
@@ -527,22 +530,19 @@ async def api_connect_mt5_account(
     if not req.login.strip() or not req.password or not req.server.strip():
         raise HTTPException(status_code=400, detail="MT5 Login, Parol va Server to'ldirilishi shart!")
 
-    updated = db.save_direct_mt5_credentials(
-        user_id=uid,
-        login=req.login,
-        password=req.password,
-        server=req.server,
-        symbol_suffix=req.symbol_suffix,
-    )
-    return {
-        "ok": True,
-        "mode": "mt5_direct",
-        "login": req.login.strip(),
-        "server": req.server.strip(),
-        "symbol_suffix": req.symbol_suffix.strip(),
-        "connector_token": create_connector_token(uid),
-        "profile": updated,
-    }
+    try:
+        res = await broker.provision_mt5_account_via_metaapi(
+            user_id=uid,
+            login=req.login,
+            password=req.password,
+            server=req.server,
+            account_name=req.account_name,
+            metaapi_token=req.metaapi_token,
+            symbol_suffix=req.symbol_suffix,
+        )
+        return {"ok": True, **res, "profile": db.get_user(uid)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/api/connector/poll")

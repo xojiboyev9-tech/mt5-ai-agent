@@ -120,99 +120,136 @@ def test_multi_user_isolation_admin_and_trading_flow():
         assert "Tahlil" in reply and "Setup" in reply and "Risk" in reply and "Xulosa" in reply
 
 
-def test_mt5_direct_connect_without_metaapi_and_connector_flow():
-    """MetaApi'siz ulanish + Connector poll/ack + boshqa foydalanuvchi izolatsiyasi."""
+def test_metaapi_connect_resilience_and_json_errors(monkeypatch):
+    """
+    MetaApi ulanish tekshiruvi:
+    - Token bo'sh yoki Unicode xato bo'lsa 400 JSON qaytaradi (500 Internal Server Error emas!)
+    - MetaApi birinchi so'rovda HTTP 202 (broker settings detection) qaytarganda avtomatik qayta urinib 201 oladi
+    - Region ('london') avtomatik saqlanadi va parol javobda hech qachon qaytmaydi
+    """
+    import asyncio
+    import httpx
+    import mt5_adapter
+
     uid = 555666777
     tok_user = create_signed_webapp_token(uid, "vali_mt5", "Vali")
-    conn_tok = create_connector_token(uid)
-    assert verify_connector_token(conn_tok) == uid
-    assert verify_connector_token(conn_tok[:-1] + ("0" if conn_tok[-1] != "0" else "1")) is None
-    assert verify_connector_token("qara_123_forged") is None
 
     with TestClient(app) as client:
-        # 1. MetaApi token YO'Q holda ulanish 200 qaytaradi (oldin 500 Internal Server Error edi)
-        r = client.post(
+        # 1. Token kiritilmagan bo'lsa 400 JSON
+        r_no_tok = client.post(
             "/api/mt5/connect",
             headers={"X-Webapp-Token": tok_user},
             json={"login": "474212703", "password": "P@ss#word!", "server": "Exness-MT5Trial15", "symbol_suffix": "m"},
         )
-        assert r.status_code == 200, r.text
-        body = r.json()
-        assert body["mode"] == "mt5_direct"
-        assert body["connector_token"] == conn_tok
-        assert "P@ss#word!" not in r.text  # parol hech qachon javobda qaytmaydi
+        assert r_no_tok.status_code == 400
+        assert "MetaApi" in r_no_tok.json()["detail"]
 
-        # 2. Validatsiya xatosi ham JSON bo'lishi shart
-        r_bad = client.post("/api/mt5/connect", headers={"X-Webapp-Token": tok_user}, json={"login": "1"})
-        assert r_bad.status_code == 422
-        assert "detail" in r_bad.json()
-
-        # 3. Soxta connector token rad etiladi
-        r_forged = client.post("/api/connector/poll", headers={"X-Connector-Token": "qara_555666777_bad"}, json={})
-        assert r_forged.status_code == 401
-
-        # 4. GitHub worker shifrlangan parolni faqat o'z tokeni bilan oladi
-        r_poll = client.post(
-            "/api/connector/poll",
-            headers={"X-Connector-Token": conn_tok},
-            json={"node_source": "github_actions"},
+        # 2. Noto'g'ri Unicode belgi aralashgan token 500 emas, 400 JSON qaytaradi!
+        r_uni = client.post(
+            "/api/mt5/connect",
+            headers={"X-Webapp-Token": tok_user},
+            json={
+                "login": "474212703",
+                "password": "P@ss#word!",
+                "server": "Exness-MT5Trial15",
+                "metaapi_token": "eyJhbGciOi—noto'g'ri—belgi",
+                "symbol_suffix": "m",
+            },
         )
-        assert r_poll.status_code == 200
-        assert r_poll.json()["credentials"]["login"] == "474212703"
+        assert r_uni.status_code == 400
+        assert "detail" in r_uni.json()
 
-        # 5. MQL5 EA poll'ida parol umuman uzatilmaydi
-        r_ea = client.post(
-            "/api/connector/poll",
-            headers={"X-Connector-Token": conn_tok},
-            json={"node_source": "mql5_ea", "login": "474212703", "balance": 10000, "equity": 10000},
+        # 3. MetaApi HTTP 202 -> 201 DEPLOYED + region='london' simulyatsiyasi
+        post_calls = {"create": 0}
+
+        async def fast_sleep(_sec: float):
+            return None
+
+        monkeypatch.setattr(asyncio, "sleep", fast_sleep)
+
+        class MockMetaApiClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def get(self, url: str, headers: dict | None = None):
+                req = httpx.Request("GET", url)
+                if url.endswith("/accounts"):
+                    return httpx.Response(200, json=[], request=req)
+                if url.endswith("/accounts/acc-exness-15"):
+                    return httpx.Response(
+                        200,
+                        json={"id": "acc-exness-15", "state": "DEPLOYED", "region": "london"},
+                        request=req,
+                    )
+                if "/account-information" in url and "london" in url:
+                    return httpx.Response(
+                        200,
+                        json={
+                            "login": "474212703",
+                            "server": "Exness-MT5Trial15",
+                            "currency": "USD",
+                            "balance": 10000.0,
+                            "equity": 10025.5,
+                            "margin": 20.0,
+                            "freeMargin": 10005.5,
+                        },
+                        request=req,
+                    )
+                return httpx.Response(404, json={"message": "Not found"}, request=req)
+
+            async def post(self, url: str, headers: dict | None = None, json: dict | None = None):
+                req = httpx.Request("POST", url)
+                if url.endswith("/accounts"):
+                    post_calls["create"] += 1
+                    assert json.get("keywords") == ["Exness Technologies Ltd", "Exness"]
+                    if post_calls["create"] == 1:
+                        # 1-urinishda MetaApi 202 Accepted qaytaradi (id yo'q!)
+                        return httpx.Response(
+                            202,
+                            json={"message": "Automatic broker settings detection is in progress"},
+                            request=req,
+                        )
+                    return httpx.Response(
+                        201,
+                        json={"id": "acc-exness-15", "state": "DEPLOYED", "region": "london"},
+                        request=req,
+                    )
+                if url.endswith("/deploy"):
+                    return httpx.Response(204, request=req)
+                return httpx.Response(200, json={}, request=req)
+
+        monkeypatch.setattr(mt5_adapter.httpx, "AsyncClient", MockMetaApiClient)
+
+        r_ok = client.post(
+            "/api/mt5/connect",
+            headers={"X-Webapp-Token": tok_user},
+            json={
+                "login": "474212703",
+                "password": "P@ss#word!",
+                "server": "Exness-MT5Trial15",
+                "metaapi_token": "Bearer eyJhbGciOiJSUzUxMiIsInR5cCI6IkpXVCJ9.validtoken\n",
+                "symbol_suffix": "m",
+            },
         )
-        assert r_ea.status_code == 200
-        assert r_ea.json()["credentials"] == {}
+        assert r_ok.status_code == 200, r_ok.text
+        data = r_ok.json()
+        assert data["mode"] == "metaapi"
+        assert data["region"] == "london"
+        assert data["account_id"] == "acc-exness-15"
+        assert post_calls["create"] == 2  # 202 dan keyin xuddi shu tx_id bilan qayta urinib 201 oldi!
+        assert "P@ss#word!" not in r_ok.text
 
-        # 6. Dashboard: node ONLINE va connector token ko'rinadi
+        # 4. Dashboard endi London regionidan real balans ($10,025.50 equity) va saqlangan token belgisini qaytaradi
         dash = client.get("/api/dashboard", headers={"X-Webapp-Token": tok_user}).json()
-        assert dash["profile"]["broker_mode"] == "mt5_direct"
-        assert dash["profile"]["connector_token"] == conn_tok
-        assert dash["profile"]["mt5_node"]["online"] is True
+        assert dash["profile"]["broker_mode"] == "metaapi"
+        assert dash["profile"]["metaapi_configured"] is True
+        assert dash["profile"]["metaapi_token_masked"] != ""
+        assert dash["account"]["mode"] == "metaapi"
+        assert dash["account"]["equity"] == 10025.5
 
-        # 7. Signal tasdiqlanganda buyruq navbatga tushadi va EA uni oladi
-        sig = client.post(
-            "/api/signals/scan",
-            headers={"X-Webapp-Token": tok_user},
-            json={"symbol": "XAUUSD", "timeframe": "M15"},
-        ).json()["signals"][0]
-        r_conf = client.post(
-            f"/api/signals/{sig['id']}/confirm",
-            headers={"X-Webapp-Token": tok_user},
-            json={"lot_size": 0.01, "tp_target": 1},
-        )
-        assert r_conf.status_code == 200, r_conf.text
-        cmds = client.post(
-            "/api/connector/poll",
-            headers={"X-Connector-Token": conn_tok},
-            json={"node_source": "mql5_ea"},
-        ).json()["commands"]
-        assert len(cmds) == 1 and cmds[0]["action"] == "OPEN"
-        assert cmds[0]["symbol"].endswith("m")
-
-        # 8. Boshqa foydalanuvchi tokeni bu buyruqni tasdiqlay olmaydi
-        other_tok = create_connector_token(111222333)
-        r_other = client.post(
-            "/api/connector/ack",
-            headers={"X-Connector-Token": other_tok},
-            json={"command_id": cmds[0]["id"], "success": True, "external_ticket": "999"},
-        )
-        assert r_other.json().get("command") is None
-
-        r_ack = client.post(
-            "/api/connector/ack",
-            headers={"X-Connector-Token": conn_tok},
-            json={"command_id": cmds[0]["id"], "success": True, "external_ticket": "123456", "fill_price": 3740.1},
-        )
-        assert r_ack.status_code == 200
-        assert r_ack.json()["command"]["status"] == "EXECUTED"
-
-        # 9. EA faylini yuklab olish
-        r_ea_file = client.get("/api/connector/ea.mq5")
-        assert r_ea_file.status_code == 200
-        assert "WebRequest" in r_ea_file.text
