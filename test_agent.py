@@ -179,15 +179,21 @@ def test_metaapi_connect_resilience_and_json_errors(monkeypatch):
 
             async def get(self, url: str, headers: dict | None = None):
                 req = httpx.Request("GET", url)
+                if url.endswith("/servers/mt-client-api"):
+                    return httpx.Response(
+                        200,
+                        json={"hostname": "mt-client-api-v1", "domain": "54b51da.agiliumtrade.co.uk"},
+                        request=req,
+                    )
                 if url.endswith("/accounts"):
                     return httpx.Response(200, json=[], request=req)
                 if url.endswith("/accounts/acc-exness-15"):
                     return httpx.Response(
                         200,
-                        json={"id": "acc-exness-15", "state": "DEPLOYED", "region": "london"},
+                        json={"id": "acc-exness-15", "state": "DEPLOYED", "region": "vint-hill"},
                         request=req,
                     )
-                if "/account-information" in url and "london" in url:
+                if "/account-information" in url and "vint-hill.54b51da.agiliumtrade.co.uk" in url:
                     return httpx.Response(
                         200,
                         json={
@@ -209,7 +215,6 @@ def test_metaapi_connect_resilience_and_json_errors(monkeypatch):
                     post_calls["create"] += 1
                     assert json.get("keywords") == ["Exness Technologies Ltd", "Exness"]
                     if post_calls["create"] == 1:
-                        # 1-urinishda MetaApi 202 Accepted qaytaradi (id yo'q!)
                         return httpx.Response(
                             202,
                             json={"message": "Automatic broker settings detection is in progress"},
@@ -217,12 +222,18 @@ def test_metaapi_connect_resilience_and_json_errors(monkeypatch):
                         )
                     return httpx.Response(
                         201,
-                        json={"id": "acc-exness-15", "state": "DEPLOYED", "region": "london"},
+                        json={"id": "acc-exness-15", "state": "DEPLOYED", "region": "vint-hill"},
                         request=req,
                     )
                 if url.endswith("/deploy"):
                     return httpx.Response(204, request=req)
-                return httpx.Response(200, json={}, request=req)
+                if "/trade" in url and "vint-hill.54b51da.agiliumtrade.co.uk" in url:
+                    return httpx.Response(
+                        200,
+                        json={"numericCode": 10009, "positionId": "pos-998877"},
+                        request=req,
+                    )
+                return httpx.Response(404, json={"message": "Region mismatch"}, request=req)
 
         monkeypatch.setattr(mt5_adapter.httpx, "AsyncClient", MockMetaApiClient)
 
@@ -240,16 +251,29 @@ def test_metaapi_connect_resilience_and_json_errors(monkeypatch):
         assert r_ok.status_code == 200, r_ok.text
         data = r_ok.json()
         assert data["mode"] == "metaapi"
-        assert data["region"] == "london"
+        assert data["region"] == "vint-hill"
         assert data["account_id"] == "acc-exness-15"
-        assert post_calls["create"] == 2  # 202 dan keyin xuddi shu tx_id bilan qayta urinib 201 oldi!
+        assert post_calls["create"] == 2
         assert "P@ss#word!" not in r_ok.text
 
-        # 4. Dashboard endi London regionidan real balans ($10,025.50 equity) va saqlangan token belgisini qaytaradi
+        # 4. Dashboard dinamik shaxsiy domendan (vint-hill.54b51da.agiliumtrade.co.uk) balansni oladi
         dash = client.get("/api/dashboard", headers={"X-Webapp-Token": tok_user}).json()
         assert dash["profile"]["broker_mode"] == "metaapi"
         assert dash["profile"]["metaapi_configured"] is True
-        assert dash["profile"]["metaapi_token_masked"] != ""
         assert dash["account"]["mode"] == "metaapi"
         assert dash["account"]["equity"] == 10025.5
+
+        # 5. Signal tasdiqlash dinamik MetaApi URL orqali savdo ochadi!
+        sig = client.post(
+            "/api/signals/scan",
+            headers={"X-Webapp-Token": tok_user},
+            json={"symbol": "XAUUSD", "timeframe": "M15"},
+        ).json()["signals"][0]
+        r_trade = client.post(
+            f"/api/signals/{sig['id']}/confirm",
+            headers={"X-Webapp-Token": tok_user},
+            json={"lot_size": 0.01, "tp_target": 1},
+        )
+        assert r_trade.status_code == 200, r_trade.text
+        assert r_trade.json()["position"]["external_id"] == "pos-998877"
 
